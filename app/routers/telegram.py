@@ -29,7 +29,7 @@ async def telegram_webhook(request: Request):
                     "Content-Type": "application/json"
                 }
                 payload = {
-                    "model": "llama3-8b-8192",
+                    "model": "llama-3.1-8b-instant",  # مدل جدید و پایدار Groq
                     "messages": [
                         {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. لطفاً کوتاه، جذاب و به زبان فارسی پاسخ بده."},
                         {"role": "user", "content": user_text}
@@ -39,10 +39,13 @@ async def telegram_webhook(request: Request):
                 
                 async with httpx.AsyncClient() as client:
                     response = await client.post(GROQ_URL, json=payload, headers=headers)
-                    response.raise_for_status()
+                    response.raise_for_status()  # اگر خطا دهد، اینجا متوقف می‌شود
                     result = response.json()
                     response_text = result["choices"][0]["message"]["content"]
                     
+            except httpx.HTTPStatusError as e:
+                # این خط دقیقاً به ما می‌گوید Groq چرا ارور داده (مثلاً کلید اشتباه است)
+                response_text = f"⚠️ خطای Groq: {e.response.text}"
             except Exception as e:
                 response_text = f"خطای هوش مصنوعی: {str(e)}"
         else:
