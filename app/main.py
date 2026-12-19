@@ -1,24 +1,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPBearer
 from .config import settings
 from .routers import auth, bots, payments
 from .database import Base, engine
 from . import models
 
-# تعریف security scheme
-security = HTTPBearer()
-
 app = FastAPI(
     title=settings.APP_NAME,
     description="API برای ساخت ربات تلگرام با هوش مصنوعی",
     version="1.0.0",
-    security=[{"bearerAuth": []}],
 )
 
-# اضافه کردن security scheme به OpenAPI
-app.openapi_schema = None
-
+# اضافه کردن دکمه Authorize به مستندات
 def custom_openapi():
     if app.openapi_schema:
         return app.openapi_schema
