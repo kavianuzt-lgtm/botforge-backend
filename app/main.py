@@ -8,25 +8,8 @@ from . import models
 app = FastAPI(
     title=settings.APP_NAME,
     description="API برای ساخت ربات تلگرام با هوش مصنوعی",
-    version="1.0.0",
+    version="1.0.0"
 )
-
-# اضافه کردن دکمه Authorize به مستندات
-def custom_openapi():
-    if app.openapi_schema:
-        return app.openapi_schema
-    openapi_schema = app.openapi()
-    openapi_schema["components"]["securitySchemes"] = {
-        "bearerAuth": {
-            "type": "http",
-            "scheme": "bearer",
-            "bearerFormat": "JWT",
-        }
-    }
-    app.openapi_schema = openapi_schema
-    return app.openapi_schema
-
-app.openapi = custom_openapi
 
 app.add_middleware(
     CORSMiddleware,
