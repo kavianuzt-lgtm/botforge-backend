@@ -44,3 +44,14 @@ class Payment(Base):
     status = Column(String, default="pending")
     reference_id = Column(String, unique=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ✅ کلاس جدید برای ذخیره تاریخچه مکالمات
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    chat_id = Column(String, index=True)   # شناسه چت تلگرام
+    role = Column(String)                  # 'user' یا 'assistant'
+    content = Column(Text)                 # متن پیام
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
