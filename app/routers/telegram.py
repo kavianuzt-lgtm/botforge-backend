@@ -13,9 +13,7 @@ BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 FILE_URL = f"https://api.telegram.org/file/bot{BOT_TOKEN}"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-# مدل متنی
 TEXT_MODEL = "qwen/qwen3.8-27b"
-# ✅ مدل بینایی صحیح و فعال در Groq
 VISION_MODEL = "llama-3.2-11b-vision-preview"
 
 
@@ -69,7 +67,7 @@ async def call_groq_vision(image_base64: str, user_prompt: str) -> str:
     }
     async with httpx.AsyncClient(timeout=90.0) as client:
         response = await client.post(GROQ_URL, json=payload, headers=headers)
-        response.raise_for_status()
+        response.raise_for_status() # اگر خطا دهد، اینجا متوقف می‌شود و به except می‌رود
         result = response.json()
         return result["choices"][0]["message"]["content"]
 
@@ -83,6 +81,7 @@ async def download_telegram_photo(file_id: str) -> str:
         file_response = await client.get(f"{FILE_URL}/{file_path}")
         file_response.raise_for_status()
         
+        # تبدیل به base64 و اطمینان از پاک بودن فرمت
         return base64.b64encode(file_response.content).decode("utf-8")
 
 
@@ -106,7 +105,8 @@ async def telegram_webhook(request: Request):
         
         # حالت ۱: پیام عکس 📸
         if "photo" in message:
-            photo = message["photo"][-1]
+            # استفاده از سایز کوچکتر عکس برای جلوگیری از خطای حجم بالای Groq
+            photo = message["photo"][0] if len(message["photo"]) > 1 else message["photo"][-1]
             file_id = photo["file_id"]
             caption = message.get("caption", "این عکس را به زبان فارسی و با جزئیات تحلیل کن.")
             
@@ -114,10 +114,14 @@ async def telegram_webhook(request: Request):
             
             try:
                 image_base64 = await download_telegram_photo(file_id)
-                vision_prompt = f"تو یک دستیار هوشمند به نام 'ربات کاویان' هستی. کاربر با نام {user_name} این عکس را فرستاده و گفته: '{caption}'. عکس را دقیق و به فارسی تحلیل کن. اگر مسئله ریاضی است، حلش کن."
+                vision_prompt = f"تو یک دستیار هوشمند به نام 'ربات کاویان' هستی. کاربر با نام {user_name} این عکس را فرستاده. عکس را دقیق و به فارسی تحلیل کن."
                 response_text = await call_groq_vision(image_base64, vision_prompt)
+            except httpx.HTTPStatusError as e:
+                # 🚨 این خط جادویی است: خطای دقیق Groq را به تو نشان می‌دهد
+                response_text = f"⚠️ خطای دقیق Groq:\n{e.response.text}"
+                print(f"GROQ ERROR: {e.response.text}") # برای دیدن در لاگ Render
             except Exception as e:
-                response_text = f"⚠️ خطا در تحلیل عکس: {str(e)}"
+                response_text = f"⚠️ خطای عمومی: {str(e)}"
         
         # حالت ۲: پیام متنی 💬
         elif "text" in message:
@@ -125,7 +129,7 @@ async def telegram_webhook(request: Request):
             user_content = user_text
             
             messages = [
-                {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."}
+                {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده."}
             ]
             
             for msg in history:
@@ -150,7 +154,6 @@ async def telegram_webhook(request: Request):
     finally:
         db.close()
     
-    # ارسال پاسخ به تلگرام
     async with httpx.AsyncClient() as client:
         await client.post(
             f"{BASE_URL}/sendMessage",
@@ -173,4 +176,3 @@ async def get_bot_info():
     async with httpx.AsyncClient() as client:
         response = await client.get(f"{BASE_URL}/getMe")
     return response.json()
-                
