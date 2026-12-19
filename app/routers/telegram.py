@@ -29,7 +29,8 @@ async def telegram_webhook(request: Request):
                     "Content-Type": "application/json"
                 }
                 payload = {
-                    "model": "llama3-8b-8192",  # ✅ مدل قطعی، رایگان و همیشگی Groq
+                    # ✅ مدل جدید، فعال، قدرتمند و رایگان Groq
+                    "model": "llama-3.3-70b-versatile",  
                     "messages": [
                         {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. لطفاً کوتاه، جذاب و به زبان فارسی پاسخ بده."},
                         {"role": "user", "content": user_text}
