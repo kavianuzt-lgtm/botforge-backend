@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .routers import auth, bots, payments
+from .routers import auth, bots, payments, telegram
 from .database import Base, engine
 from . import models
 
@@ -22,6 +22,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["احراز هویت"])
 app.include_router(bots.router, prefix="/api/v1/bots", tags=["ربات‌ها"])
 app.include_router(payments.router, prefix="/api/v1/payments", tags=["پرداخت"])
+app.include_router(telegram.router, prefix="/api/v1/telegram", tags=["تلگرام"])
 
 
 @app.get("/setup-db")
