@@ -1,6 +1,8 @@
 import os
 import httpx
 from fastapi import APIRouter, Request
+from ..database import SessionLocal
+from ..models import ChatMessage
 
 router = APIRouter()
 
@@ -12,29 +14,46 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
-    """این endpoint پیام‌های تلگرام را دریافت و با هوش مصنوعی Groq پاسخ می‌دهد"""
+    """این endpoint پیام‌ها را دریافت، تاریخچه را می‌خواند و با هوش مصنوعی پاسخ می‌دهد"""
     data = await request.json()
     
     if "message" in data and "text" in data["message"]:
-        chat_id = data["message"]["chat"]["id"]
+        chat_id = str(data["message"]["chat"]["id"])
         user_text = data["message"]["text"]
         user_name = data["message"].get("from", {}).get("first_name", "کاربر")
         
         response_text = "متأسفانه الان نمی‌توانم پاسخ دهم. لطفاً دوباره تلاش کن."
         
         if GROQ_API_KEY:
+            db = SessionLocal()
             try:
+                # ۱. دریافت ۱۰ پیام آخر این چت از دیتابیس
+                history = db.query(ChatMessage).filter(
+                    ChatMessage.chat_id == chat_id
+                ).order_by(ChatMessage.created_at.desc()).limit(10).all()
+                
+                # معکوس کردن لیست تا پیام‌ها از قدیم به جدید مرتب شوند
+                history.reverse()
+
+                # ۲. ساخت آرایه پیام‌ها برای Groq
+                messages = [
+                    {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. لطفاً کوتاه، جذاب و به زبان فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."}
+                ]
+                
+                for msg in history:
+                    messages.append({"role": msg.role, "content": msg.content})
+                
+                # اضافه کردن پیام جدید کاربر
+                messages.append({"role": "user", "content": user_text})
+
+                # ۳. ارسال به هوش مصنوعی
                 headers = {
                     "Authorization": f"Bearer {GROQ_API_KEY}",
                     "Content-Type": "application/json"
                 }
                 payload = {
-                    # ✅ مدل جدید، فعال، رایگان و فوق‌العاده قوی در زبان فارسی
-                    "model": "qwen/qwen3.8-27b",  
-                    "messages": [
-                        {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. لطفاً کوتاه، جذاب و به زبان فارسی پاسخ بده."},
-                        {"role": "user", "content": user_text}
-                    ],
+                    "model": "qwen/qwen3.8-27b",
+                    "messages": messages,
                     "temperature": 0.7
                 }
                 
@@ -44,13 +63,20 @@ async def telegram_webhook(request: Request):
                     result = response.json()
                     response_text = result["choices"][0]["message"]["content"]
                     
-            except httpx.HTTPStatusError as e:
-                response_text = f"⚠️ خطای Groq: {e.response.text}"
+                # ۴. ذخیره پیام کاربر و پاسخ ربات در دیتابیس
+                db.add(ChatMessage(chat_id=chat_id, role="user", content=user_text))
+                db.add(ChatMessage(chat_id=chat_id, role="assistant", content=response_text))
+                db.commit()
+                
             except Exception as e:
-                response_text = f"خطای هوش مصنوعی: {str(e)}"
+                db.rollback()
+                response_text = f"⚠️ خطا: {str(e)}"
+            finally:
+                db.close()
         else:
             response_text = "⚠️ کلید API هوش مصنوعی تنظیم نشده است."
 
+        # ۵. ارسال پاسخ به تلگرام
         async with httpx.AsyncClient() as client:
             await client.post(
                 f"{BASE_URL}/sendMessage",
