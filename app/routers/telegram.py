@@ -1,22 +1,25 @@
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
-import httpx
 import os
+import httpx
+import google.generativeai as genai
+from fastapi import APIRouter, Request
 
 router = APIRouter()
+
+# تنظیمات Gemini
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+if GEMINI_API_KEY:
+    genai.configure(api_key=GEMINI_API_KEY)
+    model = genai.GenerativeModel('gemini-1.5-flash')
+else:
+    model = None
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
 
-class WebhookUpdate(BaseModel):
-    update_id: int
-    message: dict = None
-
-
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
-    """این endpoint پیام‌های تلگرام را دریافت می‌کند"""
+    """این endpoint پیام‌های تلگرام را دریافت و با هوش مصنوعی پاسخ می‌دهد"""
     data = await request.json()
     
     # اگر پیام متنی بود
@@ -25,9 +28,22 @@ async def telegram_webhook(request: Request):
         user_text = data["message"]["text"]
         user_name = data["message"].get("from", {}).get("first_name", "کاربر")
         
-        # پاسخ ربات
-        response_text = f"سلام {user_name}! 🤖\nمن ربات کاویان هستم.\nپیام تو: {user_text}"
+        response_text = "متأسفانه الان نمی‌توانم پاسخ دهم. لطفاً دوباره تلاش کن."
         
+        if model:
+            try:
+                # ساخت پرامپت برای هوش مصنوعی
+                prompt = f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} این پیام را فرستاده: '{user_text}'. لطفاً کوتاه، جذاب و به زبان فارسی پاسخ بده."
+                
+                # دریافت پاسخ از Gemini
+                response = model.generate_content(prompt)
+                response_text = response.text
+                
+            except Exception as e:
+                response_text = f"خطای هوش مصنوعی: {str(e)}"
+        else:
+            response_text = "کلید API هوش مصنوعی تنظیم نشده است."
+
         # ارسال پاسخ به تلگرام
         async with httpx.AsyncClient() as client:
             await client.post(
