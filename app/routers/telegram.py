@@ -13,14 +13,13 @@ BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 FILE_URL = f"https://api.telegram.org/file/bot{BOT_TOKEN}"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-# مدل متنی (برای پیام‌های متنی)
+# مدل متنی
 TEXT_MODEL = "qwen/qwen3.8-27b"
-# مدل بینایی (برای تحلیل عکس)
-VISION_MODEL = "meta-llama/llama-4-scout-17b-128e-instruct"
+# ✅ مدل بینایی صحیح و فعال در Groq
+VISION_MODEL = "llama-3.2-11b-vision-preview"
 
 
 async def get_history(db, chat_id: str, limit: int = 10):
-    """دریافت تاریخچه مکالمه از دیتابیس"""
     history = db.query(ChatMessage).filter(
         ChatMessage.chat_id == chat_id
     ).order_by(ChatMessage.created_at.desc()).limit(limit).all()
@@ -29,7 +28,6 @@ async def get_history(db, chat_id: str, limit: int = 10):
 
 
 async def call_groq_text(messages: list) -> str:
-    """تماس با مدل متنی Groq"""
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
@@ -47,7 +45,6 @@ async def call_groq_text(messages: list) -> str:
 
 
 async def call_groq_vision(image_base64: str, user_prompt: str) -> str:
-    """تماس با مدل بینایی Groq برای تحلیل عکس"""
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
@@ -78,24 +75,19 @@ async def call_groq_vision(image_base64: str, user_prompt: str) -> str:
 
 
 async def download_telegram_photo(file_id: str) -> str:
-    """دانلود عکس از تلگرام و تبدیل به base64"""
     async with httpx.AsyncClient() as client:
-        # ۱. گرفتن اطلاعات فایل
         file_info = await client.get(f"{BASE_URL}/getFile", params={"file_id": file_id})
         file_info.raise_for_status()
         file_path = file_info.json()["result"]["file_path"]
         
-        # ۲. دانلود فایل
         file_response = await client.get(f"{FILE_URL}/{file_path}")
         file_response.raise_for_status()
         
-        # ۳. تبدیل به base64
         return base64.b64encode(file_response.content).decode("utf-8")
 
 
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
-    """این endpoint هم پیام متنی و هم عکس را پردازش می‌کند"""
     data = await request.json()
     
     if "message" not in data:
@@ -107,7 +99,6 @@ async def telegram_webhook(request: Request):
     
     response_text = "متأسفانه الان نمی‌توانم پاسخ دهم."
     user_content = ""
-    is_image = False
     
     db = SessionLocal()
     try:
@@ -115,8 +106,6 @@ async def telegram_webhook(request: Request):
         
         # حالت ۱: پیام عکس 📸
         if "photo" in message:
-            is_image = True
-            # گرفتن بزرگترین سایز عکس
             photo = message["photo"][-1]
             file_id = photo["file_id"]
             caption = message.get("caption", "این عکس را به زبان فارسی و با جزئیات تحلیل کن.")
@@ -124,9 +113,8 @@ async def telegram_webhook(request: Request):
             user_content = f"📸 [عکس] {caption}"
             
             try:
-                # دانلود و تحلیل عکس
                 image_base64 = await download_telegram_photo(file_id)
-                vision_prompt = f"تو یک دستیار هوشمند به نام 'ربات کاویان' هستی. کاربر با نام {user_name} این عکس را فرستاده و گفته: '{caption}'. عکس را دقیق و به فارسی تحلیل کن. اگر مسئله ریاضی است، حلش کن. اگر نمودار است، توضیحش بده."
+                vision_prompt = f"تو یک دستیار هوشمند به نام 'ربات کاویان' هستی. کاربر با نام {user_name} این عکس را فرستاده و گفته: '{caption}'. عکس را دقیق و به فارسی تحلیل کن. اگر مسئله ریاضی است، حلش کن."
                 response_text = await call_groq_vision(image_base64, vision_prompt)
             except Exception as e:
                 response_text = f"⚠️ خطا در تحلیل عکس: {str(e)}"
@@ -150,7 +138,7 @@ async def telegram_webhook(request: Request):
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
-        # ذخیره در دیتابیس (حافظه)
+        # ذخیره در دیتابیس
         if user_content:
             db.add(ChatMessage(chat_id=chat_id, role="user", content=user_content))
             db.add(ChatMessage(chat_id=chat_id, role="assistant", content=response_text))
