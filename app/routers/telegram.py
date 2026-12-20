@@ -19,7 +19,7 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 MODEL_NAME = "qwen/qwen3.8-27b"
 
-# چت‌هایی که در حال ساخت ربات هستند
+# ذخیره‌ی وضعیت کاربران در حال ساخت ربات
 pending_bot_creation = {}
 
 
@@ -60,7 +60,6 @@ async def search_web(query: str, max_results: int = 3) -> str:
                 return ""
         except Exception as e:
             return f"⚠️ خطا در جستجو: {str(e)}"
-    
     return await asyncio.to_thread(do_search)
 
 
@@ -87,10 +86,8 @@ async def download_telegram_photo(file_id: str) -> str:
         file_info = await client.get(f"{BASE_URL}/getFile", params={"file_id": file_id})
         file_info.raise_for_status()
         file_path = file_info.json()["result"]["file_path"]
-        
         file_response = await client.get(f"{FILE_URL}/{file_path}")
         file_response.raise_for_status()
-        
         return base64.b64encode(file_response.content).decode("utf-8")
 
 
@@ -98,46 +95,33 @@ async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None)
     payload = {"chat_id": chat_id, "text": text}
     if parse_mode:
         payload["parse_mode"] = parse_mode
-    
     async with httpx.AsyncClient() as client:
         await client.post(f"{BASE_URL}/sendMessage", json=payload)
 
 
-# 🤖 موتور تولید ربات با هوش مصنوعی
+# 🤖 تولید ساختار ربات با هوش مصنوعی
 async def generate_bot_with_ai(description: str, user_name: str) -> dict:
-    """هوش مصنوعی بر اساس توضیحات کاربر، ساختار کامل ربات را می‌سازد"""
-    
     generation_prompt = f"""تو یک مهندس نرم‌افزار حرفه‌ای هستی که ربات‌های تلگرام می‌سازی.
-
-کاربر (به نام {user_name}) این ربات را می‌خواهد:
-"{description}"
+کاربر (به نام {user_name}) این ربات را می‌خواهد: "{description}"
 
 لطفاً یک ربات کامل و حرفه‌ای طراحی کن و خروجی را دقیقاً در این فرمت JSON بده:
-
 {{
-    "bot_name": "نام پیشنهادی برای ربات (فارسی)",
-    "ai_prompt": "پرامپت کامل و دقیق برای هوش مصنوعی ربات. این پرامپت باید مشخص کند ربات چطور رفتار کند، چه لحنی داشته باشد، و چطور به کاربران کمک کند. حداقل ۳ جمله.",
-    "commands": {{
-        "/start": "توضیح دستور استارت",
-        "/help": "توضیح دستور راهنما",
-        "/command3": "دستور سوم مرتبط با کار ربات",
-        "/command4": "دستور چهارم مرتبط با کار ربات"
-    }},
-    "welcome_message": "پیام خوش‌آمدگویی جذاب و دوستانه (حداکثر ۲ جمله)",
-    "help_message": "راهنمای کامل استفاده از ربات با توضیح هر دستور",
-    "test_questions": ["سوال تستی ۱ که کاربر ممکن است بپرسد", "سوال تستی ۲", "سوال تستی ۳"]
+    "bot_name": "نام پیشنهادی برای ربات (فارسی، کوتاه)",
+    "ai_prompt": "پرامپت کامل برای هوش مصنوعی ربات (حداقل ۳ جمله، مشخص کن چه لحنی داشته باشد و چه کاری انجام دهد)",
+    "commands": {{"/start": "شروع", "/help": "راهنما", "/about": "درباره ربات"}},
+    "welcome_message": "پیام خوش‌آمدگویی جذاب",
+    "help_message": "راهنمای استفاده از ربات",
+    "test_questions": ["سوال تستی ۱", "سوال تستی ۲", "سوال تستی ۳"]
 }}
-
 فقط JSON خروجی بده، بدون هیچ توضیح اضافه."""
 
     messages = [
-        {"role": "system", "content": "تو یک مهندس نرم‌افزار حرفه‌ای هستی. فقط در قالب JSON پاسخ بده."},
+        {"role": "system", "content": "تو یک مهندس نرم‌افزار حرفه‌ای هستی. فقط JSON خروجی بده."},
         {"role": "user", "content": generation_prompt}
     ]
     
     response_text = await call_groq(messages)
     
-    # استخراج JSON از پاسخ
     try:
         if "```json" in response_text:
             response_text = response_text.split("```json")[1].split("```")[0]
@@ -150,147 +134,115 @@ async def generate_bot_with_ai(description: str, user_name: str) -> dict:
 
 # 🧪 تست خودکار ربات
 async def test_bot_with_ai(bot_prompt: str, test_questions: list) -> str:
-    """تست خودکار ربات با هوش مصنوعی"""
-    
     test_results = []
-    for question in test_questions[:3]:  # حداکثر ۳ سوال تستی
+    for question in test_questions[:2]:
         messages = [
             {"role": "system", "content": bot_prompt},
             {"role": "user", "content": question}
         ]
         try:
             response = await call_groq(messages)
-            test_results.append(f"✅ سوال: {question}\nجواب: {response[:100]}...")
+            test_results.append(f"✅ س: {question}\nج: {response[:80]}...")
         except Exception as e:
-            test_results.append(f"❌ سوال: {question}\nخطا: {str(e)}")
-    
+            test_results.append(f"❌ خطا: {str(e)}")
     return "\n\n".join(test_results)
 
 
-async def handle_command(chat_id: str, text: str, user_name: str) -> bool:
-    """مدیریت دستورات خاص"""
-    
+async def handle_command(chat_id: str, text: str, user_name: str, db_session) -> bool:
     if text == "/makebot":
-        pending_bot_creation[chat_id] = True
+        user_sub = await get_user_subscription(db_session, chat_id)
+        bot_count = db_session.query(GeneratedBot).filter(
+            GeneratedBot.creator_chat_id == chat_id
+        ).count()
+        
+        max_bots = 1 if user_sub["plan"] == "free" else (5 if user_sub["plan"] == "premium" else 999)
+        
+        if bot_count >= max_bots:
+            await send_telegram_message(
+                chat_id,
+                f"🚫 در پلن {user_sub['plan']} فقط {max_bots} ربات می‌توانی بسازی.\nارتقا بده: /subscribe 💎"
+            )
+            return True
+        
+        pending_bot_creation[chat_id] = {"step": "description"}
         await send_telegram_message(
             chat_id,
             "🏭 *کارخانه‌ی ربات‌سازی کاویان*\n\n"
-            "لطفاً توضیح بده چه رباتی می‌خواهی؟\n"
-            "هر چه دقیق‌تر بگویی، ربات بهتری می‌سازم! 🧠\n\n"
+            "چه رباتی می‌خواهی؟ توضیح بده:\n\n"
             "*مثال‌ها:*\n"
-            "• یک ربات که به بچه‌ها ریاضی یاد بدهد\n"
-            "• یک ربات فروشگاهی برای لباس‌های من\n"
-            "• یک ربات که جوک بگوید و سرگرم کند",
+            "• ربات فروشگاهی لباس 🛍️\n"
+            "• ربات آموزش ریاضی 📚\n"
+            "• ربات پشتیبانی 🎧\n"
+            "• ربات سرگرمی 🎮",
             parse_mode="Markdown"
         )
         return True
     
     elif text == "/mybots":
-        db = SessionLocal()
-        try:
-            bots = db.query(GeneratedBot).filter(
-                GeneratedBot.creator_chat_id == chat_id
-            ).all()
-            
-            if not bots:
-                await send_telegram_message(
-                    chat_id,
-                    "هنوز رباتی نساختی! 🤖\nبا دستور /makebot شروع کن."
-                )
-                return True
-            
-            bot_list = "🤖 *ربات‌های ساخته‌شده:*\n\n"
-            for bot in bots:
-                status_emoji = "🟢" if bot.status == "active" else "🟡"
-                bot_list += f"{status_emoji} {bot.bot_name} (وضعیت: {bot.status})\n"
-            
-            bot_list += "\nبرای ساخت ربات جدید: /makebot"
-            await send_telegram_message(chat_id, bot_list, parse_mode="Markdown")
-        finally:
-            db.close()
+        bots = db_session.query(GeneratedBot).filter(
+            GeneratedBot.creator_chat_id == chat_id
+        ).all()
+        
+        if not bots:
+            await send_telegram_message(chat_id, "هنوز رباتی نساختی! با /makebot شروع کن.")
+            return True
+        
+        bot_list = "🤖 *ربات‌های ساخته‌شده:*\n\n"
+        for bot in bots:
+            status_emoji = "🟢" if bot.status == "active" else "🟡"
+            username = bot.bot_username or "نامشخص"
+            bot_list += f"{status_emoji} *{bot.bot_name}*\n   @{username}\n   وضعیت: {bot.status}\n\n"
+        
+        await send_telegram_message(chat_id, bot_list, parse_mode="Markdown")
         return True
     
-    elif text == "/subscribe" or text == "/plans":
+    elif text in ["/subscribe", "/plans"]:
         plans_text = (
             "🌟 *پلن‌های اشتراک ربات کاویان* 🌟\n\n"
-            "🆓 *رایگان*\n"
-            "• ۳ جستجوی زنده در روز\n"
-            "• ۳ تحلیل عکس در روز\n"
-            "• ساخت ۱ ربات با /makebot 🤖\n\n"
-            "💎 *Premium - ۵۰ ستاره*\n"
-            "• ۵۰ جستجوی زنده در روز\n"
-            "• ۳۰ تحلیل عکس در روز\n"
-            "• ساخت ۵ ربات با /makebot 🤖\n\n"
-            "👑 *VIP - ۱۵۰ ستاره*\n"
-            "• جستجوی نامحدود 🔥\n"
-            "• تحلیل عکس نامحدود 🔥\n"
-            "• ساخت ربات نامحدود 🔥\n"
-            "• آپدیت ماهانه خودکار 🔄\n"
-            "• پشتیبانی اختصاصی 🤝\n"
+            "🆓 *رایگان*\n• ۳ جستجو و ۳ تحلیل عکس در روز\n• ساخت ۱ ربات\n\n"
+            "💎 *Premium - ۵۰ ستاره*\n• ۵۰ جستجو و ۳۰ تحلیل عکس\n• ساخت ۵ ربات\n• ۳۰ روز\n\n"
+            "👑 *VIP - ۱۵۰ ستاره*\n• نامحدود 🔥\n• ربات نامحدود\n• آپدیت ماهانه 🔄\n\n"
+            "/buy_premium | /buy_vip"
         )
         await send_telegram_message(chat_id, plans_text, parse_mode="Markdown")
         return True
     
     elif text == "/buy_premium":
         async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BASE_URL}/createInvoiceLink",
-                json={
-                    "user_id": int(chat_id),
-                    "title": "اشتراک Premium - ربات کاویان",
-                    "description": "۵۰ جستجو، ۳۰ تحلیل عکس و ساخت ۵ ربات به مدت ۳۰ روز",
-                    "payload": f"sub_{chat_id}_premium",
-                    "currency": "XTR",
-                    "amount": 50
-                }
-            )
+            response = await client.post(f"{BASE_URL}/createInvoiceLink", json={
+                "user_id": int(chat_id),
+                "title": "Premium - ربات کاویان",
+                "description": "۵۰ جستجو + ۳۰ عکس + ۵ ربات (۳۰ روز)",
+                "payload": f"sub_{chat_id}_premium",
+                "currency": "XTR", "amount": 50
+            })
             result = response.json()
-        
         if result.get("ok"):
-            invoice_text = f"💎 برای فعال‌سازی اشتراک Premium، روی لینک زیر بزن:\n\n{result['result']}"
-        else:
-            invoice_text = "⚠️ خطا در ساخت فاکتور. لطفاً دوباره تلاش کن."
-        
-        await send_telegram_message(chat_id, invoice_text)
+            await send_telegram_message(chat_id, f"💎 لینک پرداخت:\n{result['result']}")
         return True
     
     elif text == "/buy_vip":
         async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{BASE_URL}/createInvoiceLink",
-                json={
-                    "user_id": int(chat_id),
-                    "title": "اشتراک VIP - ربات کاویان",
-                    "description": "دسترسی نامحدود، ساخت ربات نامحدود و آپدیت ماهانه به مدت ۳۰ روز",
-                    "payload": f"sub_{chat_id}_vip",
-                    "currency": "XTR",
-                    "amount": 150
-                }
-            )
+            response = await client.post(f"{BASE_URL}/createInvoiceLink", json={
+                "user_id": int(chat_id),
+                "title": "VIP - ربات کاویان",
+                "description": "دسترسی نامحدود + ربات نامحدود (۳۰ روز)",
+                "payload": f"sub_{chat_id}_vip",
+                "currency": "XTR", "amount": 150
+            })
             result = response.json()
-        
         if result.get("ok"):
-            invoice_text = f"👑 برای فعال‌سازی اشتراک VIP، روی لینک زیر بزن:\n\n{result['result']}"
-        else:
-            invoice_text = "⚠️ خطا در ساخت فاکتور. لطفاً دوباره تلاش کن."
-        
-        await send_telegram_message(chat_id, invoice_text)
+            await send_telegram_message(chat_id, f"👑 لینک پرداخت:\n{result['result']}")
         return True
     
     elif text == "/mystatus":
-        db = SessionLocal()
-        try:
-            sub = await get_user_subscription(db, chat_id)
-            status_text = (
-                f"📊 *وضعیت اشتراک تو*\n\n"
-                f"🎫 پلن: *{sub['plan'].upper()}*\n"
-                f"🔍 جستجوی مجاز: {sub['search_quota']}\n"
-                f"📸 تحلیل عکس مجاز: {sub['vision_quota']}\n\n"
-                f"برای ارتقا، دستور /subscribe رو بزن 🌟"
-            )
-        finally:
-            db.close()
-        
+        sub = await get_user_subscription(db_session, chat_id)
+        status_text = (
+            f"📊 *وضعیت تو*\n\n"
+            f"🎫 پلن: *{sub['plan'].upper()}*\n"
+            f"🔍 جستجو: {sub['search_quota']}\n"
+            f"📸 عکس: {sub['vision_quota']}"
+        )
         await send_telegram_message(chat_id, status_text, parse_mode="Markdown")
         return True
     
@@ -315,113 +267,172 @@ async def telegram_webhook(request: Request):
     try:
         history = await get_history(db, chat_id)
         
-        # بررسی دستورات خاص
-        if "text" in message:
-            text = message["text"].strip()
-            if await handle_command(chat_id, text, user_name):
-                return {"ok": True}
-        
-        # 🤖 حالت ساخت ربات: اگر کاربر در حال ساخت ربات باشد
-        if "text" in message and pending_bot_creation.get(chat_id):
-            user_description = message["text"].strip()
+        # 🤖 منطق ساخت ربات فرزند (دو مرحله‌ای)
+        if "text" in message and chat_id in pending_bot_creation:
+            state = pending_bot_creation[chat_id]
+            user_text = message["text"].strip()
             
-            # پاک کردن حالت ساخت
-            del pending_bot_creation[chat_id]
-            
-            # پیام شروع ساخت
-            await send_telegram_message(
-                chat_id,
-                "🏭 در حال ساخت ربات تو هستم...\n"
-                "🧠 هوش مصنوعی داره ساختار ربات رو طراحی می‌کنه.\n"
-                "⏳ لطفاً چند لحظه صبر کن..."
-            )
-            
-            # تولید ساختار ربات با هوش مصنوعی
-            bot_structure = await generate_bot_with_ai(user_description, user_name)
-            
-            if not bot_structure:
+            # ═══ مرحله ۱: کاربر توضیحات را داده ═══
+            if state["step"] == "description":
                 await send_telegram_message(
                     chat_id,
-                    "⚠️ خطا در ساخت ربات. لطفاً دوباره تلاش کن و توضیحات دقیق‌تری بده."
+                    "🧠 در حال طراحی ربات توسط هوش مصنوعی...\n⏳ چند ثانیه صبر کن."
+                )
+                
+                bot_structure = await generate_bot_with_ai(user_text, user_name)
+                
+                if not bot_structure:
+                    await send_telegram_message(chat_id, "⚠️ خطا در طراحی. دوباره تلاش کن: /makebot")
+                    del pending_bot_creation[chat_id]
+                    return {"ok": True}
+                
+                # ذخیره اولیه
+                new_bot = GeneratedBot(
+                    creator_chat_id=chat_id,
+                    bot_name=bot_structure.get("bot_name", "ربات جدید"),
+                    description=user_text,
+                    ai_prompt=bot_structure.get("ai_prompt", ""),
+                    commands=bot_structure.get("commands", {}),
+                    welcome_message=bot_structure.get("welcome_message", ""),
+                    help_message=bot_structure.get("help_message", ""),
+                    test_questions=bot_structure.get("test_questions", []),
+                    status="testing"
+                )
+                db.add(new_bot)
+                db.commit()
+                db.refresh(new_bot)
+                
+                # تست خودکار
+                await send_telegram_message(
+                    chat_id,
+                    f"✅ طراحی انجام شد: *{new_bot.bot_name}*\n\n🧪 در حال تست...",
+                    parse_mode="Markdown"
+                )
+                
+                test_result = await test_bot_with_ai(
+                    new_bot.ai_prompt,
+                    new_bot.test_questions or ["سلام"]
+                )
+                
+                new_bot.test_result = test_result
+                new_bot.status = "waiting_token"
+                db.commit()
+                
+                pending_bot_creation[chat_id] = {"step": "token", "bot_id": new_bot.id}
+                
+                await send_telegram_message(
+                    chat_id,
+                    f"🧪 *نتیجه تست:*\n{test_result}\n\n"
+                    f"✅ *{new_bot.bot_name}* آماده است!\n\n"
+                    f"🔑 *قدم آخر:*\n"
+                    f"۱. برو به @BotFather\n"
+                    f"۲. /newbot بزن\n"
+                    f"۳. نام و یوزرنیم انتخاب کن\n"
+                    f"۴. توکن را برای من بفرست 🔑\n\n"
+                    f"توکن شبیه این است:\n`123456789:AAHxxxxxxxxx`",
+                    parse_mode="Markdown"
                 )
                 return {"ok": True}
             
-            # ذخیره در دیتابیس
-            new_bot = GeneratedBot(
-                creator_chat_id=chat_id,
-                bot_name=bot_structure.get("bot_name", "ربات جدید"),
-                description=user_description,
-                ai_prompt=bot_structure.get("ai_prompt", ""),
-                commands=bot_structure.get("commands", {}),
-                welcome_message=bot_structure.get("welcome_message", ""),
-                help_message=bot_structure.get("help_message", ""),
-                test_questions=bot_structure.get("test_questions", []),
-                status="testing"
-            )
-            db.add(new_bot)
-            db.commit()
-            db.refresh(new_bot)
-            
-            # تست خودکار ربات
-            await send_telegram_message(
-                chat_id,
-                "🧪 در حال تست ربات...\n"
-                "هوش مصنوعی چند سوال تستی می‌پرسد و جواب‌ها را بررسی می‌کند."
-            )
-            
-            test_result = await test_bot_with_ai(
-                new_bot.ai_prompt,
-                new_bot.test_questions or ["سلام", "چطور کار می‌کنی؟", "یک مثال بزن"]
-            )
-            
-            # ذخیره نتیجه تست
-            new_bot.test_result = test_result
-            new_bot.status = "active"
-            db.commit()
-            
-            # پیام موفقیت
-            success_text = (
-                f"🎉 *ربات {new_bot.bot_name} آماده است!*\n\n"
-                f"📋 توضیحات: {user_description[:100]}...\n\n"
-                f"🧠 پرامپت ربات:\n{new_bot.ai_prompt[:150]}...\n\n"
-                f"📱 دستورات:\n"
-            )
-            
-            if new_bot.commands:
-                for cmd, desc in new_bot.commands.items():
-                    success_text += f"• {cmd}: {desc}\n"
-            
-            success_text += f"\n🧪 *نتیجه تست:*\n{test_result}\n\n"
-            success_text += f"👋 پیام خوش‌آمدگویی:\n{new_bot.welcome_message}\n\n"
-            success_text += f"✅ ربات با موفقیت ساخته و تست شد!\n"
-            success_text += f"🆔 شناسه ربات: {new_bot.id}\n\n"
-            success_text += f"برای دیدن ربات‌های خود: /mybots"
-            
-            await send_telegram_message(chat_id, success_text, parse_mode="Markdown")
-            return {"ok": True}
+            # ═══ مرحله ۲: کاربر توکن را فرستاده ═══
+            elif state["step"] == "token":
+                bot_token = user_text
+                bot_id = state["bot_id"]
+                
+                new_bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
+                
+                if not new_bot:
+                    await send_telegram_message(chat_id, "⚠️ ربات پیدا نشد.")
+                    del pending_bot_creation[chat_id]
+                    return {"ok": True}
+                
+                await send_telegram_message(
+                    chat_id, "🔑 در حال اعتبارسنجی توکن..."
+                )
+                
+                # اعتبارسنجی توکن
+                try:
+                    async with httpx.AsyncClient() as client:
+                        me_resp = await client.get(f"https://api.telegram.org/bot{bot_token}/getMe")
+                        me_data = me_resp.json()
+                        
+                        if not me_data.get("ok"):
+                            raise Exception("Invalid token")
+                        
+                        bot_username = me_data["result"].get("username", "unknown")
+                except:
+                    await send_telegram_message(
+                        chat_id,
+                        "❌ توکن نامعتبر!\nمطمئن شو از @BotFather کپی کرده‌ای.\nتوکن شبیه: `123456789:AAHxxxxxxx`",
+                        parse_mode="Markdown"
+                    )
+                    return {"ok": True}
+                
+                # تنظیم Webhook
+                webhook_url = f"https://botforge-backend-gv5z.onrender.com/api/v1/child/webhook/{bot_id}"
+                
+                try:
+                    async with httpx.AsyncClient() as client:
+                        wh_resp = await client.post(
+                            f"https://api.telegram.org/bot{bot_token}/setWebhook",
+                            json={"url": webhook_url}
+                        )
+                        if not wh_resp.json().get("ok"):
+                            raise Exception("Webhook failed")
+                except Exception as e:
+                    await send_telegram_message(chat_id, f"❌ خطا در اتصال: {str(e)}")
+                    return {"ok": True}
+                
+                # ذخیره نهایی
+                new_bot.bot_token = bot_token
+                new_bot.bot_username = bot_username
+                new_bot.webhook_url = webhook_url
+                new_bot.is_connected = True
+                new_bot.status = "active"
+                db.commit()
+                
+                del pending_bot_creation[chat_id]
+                
+                await send_telegram_message(
+                    chat_id,
+                    f"🎉🎉🎉 *تبریک! ربات {new_bot.bot_name} متولد شد!* 🎉🎉🎉\n"
+                    f"━━━━━━━━━━━━━━━━━\n"
+                    f"✅ ربات جداگانه و مستقل است\n"
+                    f"✅ مغز هوشمند فعال شد\n"
+                    f"✅ وب‌هوک متصل شد\n"
+                    f"━━━━━━━━━━━━━━━━━\n"
+                    f"🤖 یوزرنیم: @{bot_username}\n"
+                    f"🔗 لینک: https://t.me/{bot_username}\n"
+                    f"━━━━━━━━━━━━━━━━━\n"
+                    f"🚀 الان برو و رباتت را تست کن!\n"
+                    f"📋 لیست ربات‌ها: /mybots",
+                    parse_mode="Markdown"
+                )
+                return {"ok": True}
+        
+        # بررسی دستورات خاص
+        if "text" in message:
+            text = message["text"].strip()
+            if await handle_command(chat_id, text, user_name, db):
+                return {"ok": True}
         
         # حالت عکس 📸
         if "photo" in message:
             photo = message["photo"][0] if len(message["photo"]) > 1 else message["photo"][-1]
             file_id = photo["file_id"]
-            caption = message.get("caption", "این عکس را به زبان فارسی و با جزئیات تحلیل کن.")
-            
+            caption = message.get("caption", "این عکس را به فارسی تحلیل کن.")
             user_content = f"📸 [عکس] {caption}"
             
             try:
                 image_base64 = await download_telegram_photo(file_id)
-                messages = [
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": f"تو ربات کاویان هستی. کاربر: {user_name}. {caption}"},
-                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
-                        ]
-                    }
-                ]
+                messages = [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"تو ربات کاویان هستی. کاربر: {user_name}. {caption}"},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
+                    ]
+                }]
                 response_text = await call_groq(messages, is_vision=True)
-            except httpx.HTTPStatusError as e:
-                response_text = f"⚠️ خطای Groq:\n{e.response.text}"
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
@@ -440,26 +451,21 @@ async def telegram_webhook(request: Request):
                 ).count()
                 
                 if today_messages >= user_sub["search_quota"]:
-                    response_text = (
-                        "🌟 *محدودیت رایگان!*\n\n"
-                        "تو امروز ۳ جستجوی رایگانت رو استفاده کردی.\n"
-                        "برای دسترسی نامحدود، دستور /subscribe رو بزن! 💎"
+                    await send_telegram_message(
+                        chat_id,
+                        "🌟 *محدودیت رایگان!*\n۳ جستجوی امروزت تمام شد.\nارتقا: /subscribe 💎",
+                        parse_mode="Markdown"
                     )
-                    await send_telegram_message(chat_id, response_text, parse_mode="Markdown")
                     return {"ok": True}
             
             web_context = await search_web(user_text)
-            
-            system_prompt = f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."
-            
+            system_prompt = f"تو ربات کاویان هستی. کاربر: {user_name}. به فارسی پاسخ بده."
             if web_context:
-                system_prompt += f"\n\n🌐 لطفاً برای پاسخ دادن به سوال کاربر، حتماً از این اطلاعات به‌روز اینترنتی استفاده کن:\n{web_context}"
+                system_prompt += f"\n\n🌐 اطلاعات وب:\n{web_context}"
             
             messages = [{"role": "system", "content": system_prompt}]
-            
             for msg in history:
                 messages.append({"role": msg.role, "content": msg.content})
-            
             messages.append({"role": "user", "content": user_text})
             
             try:
@@ -467,7 +473,6 @@ async def telegram_webhook(request: Request):
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
-        # ذخیره در دیتابیس
         if user_content:
             db.add(ChatMessage(chat_id=chat_id, role="user", content=user_content))
             db.add(ChatMessage(chat_id=chat_id, role="assistant", content=response_text))
@@ -475,12 +480,11 @@ async def telegram_webhook(request: Request):
             
     except Exception as e:
         db.rollback()
-        response_text = f"⚠️ خطای دیتابیس: {str(e)}"
+        response_text = f"⚠️ خطا: {str(e)}"
     finally:
         db.close()
     
     await send_telegram_message(chat_id, response_text)
-    
     return {"ok": True}
 
 
