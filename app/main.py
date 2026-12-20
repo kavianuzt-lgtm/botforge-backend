@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from .config import settings
 from .routers import auth, bots, payments, telegram, child_bots
 from .database import Base, engine
@@ -33,6 +34,23 @@ async def setup_database():
     return {"message": "جدول‌ها با موفقیت ساخته شدند ✅"}
 
 
+@app.get("/reset-generated-bots")
+async def reset_generated_bots_table():
+    """حذف و بازسازی جدول generated_bots برای رفع خطای ستون‌های جدید"""
+    try:
+        with engine.connect() as conn:
+            # حذف جدول قدیمی که ستون‌های جدید را ندارد
+            conn.execute(text("DROP TABLE IF EXISTS generated_bots CASCADE"))
+            conn.commit()
+        
+        # بازسازی جدول با ستون‌های جدید (webhook_url, is_connected, ...)
+        Base.metadata.create_all(bind=engine)
+        
+        return {"message": "جدول generated_bots با موفقیت حذف و دوباره ساخته شد ✅"}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @app.get("/")
 async def root():
     return {
@@ -44,4 +62,3 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy"}
-    
