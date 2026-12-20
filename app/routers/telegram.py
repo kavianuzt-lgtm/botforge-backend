@@ -26,19 +26,20 @@ async def get_history(db, chat_id: str, limit: int = 10):
     return history
 
 
-async def search_web(query: str, max_results: int = 1) -> str:
-    """جستجوی زنده در اینترنت با DuckDuckGo (اجرا در Thread جداگانه برای جلوگیری از مسدود شدن سرور)"""
+async def search_web(query: str, max_results: int = 3) -> str:
+    """جستجوی زنده در اینترنت با DuckDuckGo (دریافت ۳ نتیجه برای دقت بیشتر)"""
     def do_search():
         try:
             with DDGS() as ddgs:
                 results = [r for r in ddgs.text(query, max_results=max_results)]
                 if results:
-                    return f"🔍 اطلاعات یافت‌شده در وب: {results[0]['title']} | {results[0]['body']}"
+                    # ترکیب ۳ نتیجه برتر برای دادن زمینه (Context) غنی‌تر به هوش مصنوعی
+                    context = "\n".join([f"- {r['title']}: {r['body']}" for r in results])
+                    return f"🔍 اطلاعات یافت‌شده در وب:\n{context}"
                 return ""
         except Exception as e:
             return f"⚠️ خطا در جستجو: {str(e)}"
     
-    # اجرای تابع همگام در یک رشته‌ی جداگانه (Best Practice در FastAPI)
     return await asyncio.to_thread(do_search)
 
 
@@ -115,7 +116,7 @@ async def telegram_webhook(request: Request):
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
-        # حالت ۲: پیام متنی 💬 (با جستجوی هوشمند)
+        # حالت ۲: پیام متنی 💬 (با جستجوی هوشمند تقویت‌شده)
         elif "text" in message:
             user_text = message["text"]
             user_content = user_text
@@ -127,7 +128,9 @@ async def telegram_webhook(request: Request):
             system_prompt = f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."
             
             if web_context:
-                system_prompt += f"\n\n🌐 اطلاعات به‌روز از اینترنت برای کمک به پاسخگویی:\n{web_context}"
+                system_prompt += f"\n\n🌐 لطفاً برای پاسخ دادن به سوال کاربر، حتماً از این اطلاعات به‌روز اینترنتی استفاده کن:\n{web_context}"
+            else:
+                system_prompt += "\n\n⚠️ نکته: جستجو در اینترنت نتیجه‌ای نداشت. اگر سوال درباره اطلاعات لحظه‌ای است، صادقانه بگو که جستجو نتیجه‌ای نداد."
             
             messages = [{"role": "system", "content": system_prompt}]
             
