@@ -80,10 +80,10 @@ class GeneratedBot(Base):
     description = Column(Text)
     
     # 🔑 توکن و اتصال تلگرام
-    bot_token = Column(String, nullable=True)       # توکن BotFather
-    bot_username = Column(String, nullable=True)    # یوزرنیم ربات جدید
-    webhook_url = Column(String, nullable=True)     # آدرس وب‌هوک
-    is_connected = Column(Boolean, default=False)   # آیا وب‌هوک وصل شده؟
+    bot_token = Column(String, nullable=True)
+    bot_username = Column(String, nullable=True)
+    webhook_url = Column(String, nullable=True)
+    is_connected = Column(Boolean, default=False)
     
     # مغز ربات (تولید شده توسط هوش مصنوعی)
     ai_prompt = Column(Text)
@@ -94,7 +94,7 @@ class GeneratedBot(Base):
     # تست و وضعیت
     test_questions = Column(JSON)
     test_result = Column(Text)
-    status = Column(String, default="building")     # building, testing, waiting_token, active
+    status = Column(String, default="building")
     
     # اشتراک و آپدیت
     subscription_status = Column(String, default="free")
@@ -102,3 +102,15 @@ class GeneratedBot(Base):
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+# 🧠 جدول جدید: حافظه مکالمه برای ربات‌های فرزند
+class ChildBotMemory(Base):
+    __tablename__ = "child_bot_memories"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    bot_id = Column(Integer, index=True)           # شناسه ربات فرزند
+    chat_id = Column(String, index=True)           # شناسه چت کاربر
+    role = Column(String)                          # user یا assistant
+    content = Column(Text)                         # محتوای پیام
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
