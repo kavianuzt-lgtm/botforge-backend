@@ -2,6 +2,7 @@ import os
 import base64
 import httpx
 from fastapi import APIRouter, Request
+from duckduckgo_search import AsyncDDGS
 from ..database import SessionLocal
 from ..models import ChatMessage
 
@@ -13,7 +14,6 @@ BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 FILE_URL = f"https://api.telegram.org/file/bot{BOT_TOKEN}"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-# ✅ مدل Qwen هم متن و هم عکس را پشتیبانی می‌کند (Multimodal)
 MODEL_NAME = "qwen/qwen3.8-27b"
 
 
@@ -25,8 +25,19 @@ async def get_history(db, chat_id: str, limit: int = 10):
     return history
 
 
+async def search_web(query: str, max_results: int = 1) -> str:
+    """جستجوی زنده در اینترنت با DuckDuckGo"""
+    try:
+        async with AsyncDDGS() as ddgs:
+            results = [r async for r in ddgs.text(query, max_results=max_results)]
+            if results:
+                return f"🔍 اطلاعات یافت‌شده در وب: {results[0]['title']} | {results[0]['body']}"
+            return ""
+    except Exception as e:
+        return f"⚠️ خطا در جستجو: {str(e)}"
+
+
 async def call_groq(messages: list, is_vision: bool = False) -> str:
-    """تابع واحد برای تماس با Groq (هم متن، هم عکس)"""
     headers = {
         "Authorization": f"Bearer {GROQ_API_KEY}",
         "Content-Type": "application/json"
@@ -76,7 +87,6 @@ async def telegram_webhook(request: Request):
         
         # حالت ۱: پیام عکس 📸
         if "photo" in message:
-            # استفاده از سایز کوچکتر برای جلوگیری از خطای حجم
             photo = message["photo"][0] if len(message["photo"]) > 1 else message["photo"][-1]
             file_id = photo["file_id"]
             caption = message.get("caption", "این عکس را به زبان فارسی و با جزئیات تحلیل کن.")
@@ -85,37 +95,36 @@ async def telegram_webhook(request: Request):
             
             try:
                 image_base64 = await download_telegram_photo(file_id)
-                
-                # ساخت پیام برای مدل Vision
                 messages = [
                     {
                         "role": "user",
                         "content": [
                             {"type": "text", "text": f"تو ربات کاویان هستی. کاربر: {user_name}. {caption}"},
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/jpeg;base64,{image_base64}"
-                                }
-                            }
+                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_base64}"}}
                         ]
                     }
                 ]
                 response_text = await call_groq(messages, is_vision=True)
-                
             except httpx.HTTPStatusError as e:
                 response_text = f"⚠️ خطای Groq:\n{e.response.text}"
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
-        # حالت ۲: پیام متنی 💬
+        # حالت ۲: پیام متنی 💬 (با جستجوی هوشمند)
         elif "text" in message:
             user_text = message["text"]
             user_content = user_text
             
-            messages = [
-                {"role": "system", "content": f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."}
-            ]
+            # ۱. جستجوی زنده در اینترنت
+            web_context = await search_web(user_text)
+            
+            # ۲. ساخت پرامپت هوشمند
+            system_prompt = f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."
+            
+            if web_context:
+                system_prompt += f"\n\n🌐 اطلاعات به‌روز از اینترنت برای کمک به پاسخگویی:\n{web_context}"
+            
+            messages = [{"role": "system", "content": system_prompt}]
             
             for msg in history:
                 messages.append({"role": msg.role, "content": msg.content})
