@@ -46,25 +46,55 @@ class Payment(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-# ✅ کلاس برای ذخیره تاریخچه مکالمات
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
     id = Column(Integer, primary_key=True, index=True)
-    chat_id = Column(String, index=True)   # شناسه چت تلگرام
-    role = Column(String)                  # 'user' یا 'assistant'
-    content = Column(Text)                 # متن پیام
+    chat_id = Column(String, index=True)
+    role = Column(String)
+    content = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-# ✅ کلاس جدید برای مدیریت اشتراک‌ها (سیستم پرداخت)
 class Subscription(Base):
     __tablename__ = "subscriptions"
 
     id = Column(Integer, primary_key=True, index=True)
-    chat_id = Column(String, index=True)          # شناسه چت تلگرام
-    plan = Column(String, default="free")         # free / premium / vip
-    search_quota = Column(Integer, default=3)     # تعداد جستجوی مجاز در روز
-    vision_quota = Column(Integer, default=3)     # تعداد تحلیل عکس در روز
-    expires_at = Column(DateTime(timezone=True))  # زمان انقضای اشتراک
+    chat_id = Column(String, index=True)
+    plan = Column(String, default="free")
+    search_quota = Column(Integer, default=3)
+    vision_quota = Column(Integer, default=3)
+    expires_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# 🤖 جدول جدید: ربات‌های تولید شده توسط هوش مصنوعی
+class GeneratedBot(Base):
+    __tablename__ = "generated_bots"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    creator_chat_id = Column(String, index=True)
+    
+    # مشخصات ربات
+    bot_name = Column(String)
+    description = Column(Text)
+    bot_token = Column(String, nullable=True)       # توکن BotFather (اختیاری)
+    bot_username = Column(String, nullable=True)    # یوزرنیم ربات
+    
+    # مغز ربات (تولید شده توسط هوش مصنوعی)
+    ai_prompt = Column(Text)                        # پرامپت اصلی
+    commands = Column(JSON)                         # دستورات
+    welcome_message = Column(Text)                  # پیام خوش‌آمدگویی
+    help_message = Column(Text)                     # پیام راهنما
+    
+    # تست و وضعیت
+    test_questions = Column(JSON)                   # سوالات تستی
+    test_result = Column(Text)                      # نتیجه تست
+    status = Column(String, default="building")     # building, testing, active, inactive
+    
+    # اشتراک و آپدیت
+    subscription_status = Column(String, default="free")  # free, premium
+    next_update_at = Column(DateTime(timezone=True), nullable=True)
+    
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
