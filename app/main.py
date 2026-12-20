@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .routers import auth, bots, payments, telegram
+from .routers import auth, bots, payments, telegram, dashboard
 from .database import Base, engine
 from . import models
 
@@ -23,6 +23,7 @@ app.include_router(auth.router, prefix="/api/v1/auth", tags=["احراز هوی�
 app.include_router(bots.router, prefix="/api/v1/bots", tags=["ربات‌ها"])
 app.include_router(payments.router, prefix="/api/v1/payments", tags=["پرداخت"])
 app.include_router(telegram.router, prefix="/api/v1/telegram", tags=["تلگرام"])
+app.include_router(dashboard.router, prefix="", tags=["داشبورد"])
 
 
 @app.get("/setup-db")
@@ -32,14 +33,7 @@ async def setup_database():
     return {"message": "جدول‌ها با موفقیت ساخته شدند ✅"}
 
 
-@app.get("/")
-async def root():
-    return {
-        "message": "KAVIAN BOTFORGE API",
-        "version": "1.0.0",
-        "status": "running"
-    }
-
 @app.get("/health")
 async def health_check():
     return {"status": "healthy"}
+    
