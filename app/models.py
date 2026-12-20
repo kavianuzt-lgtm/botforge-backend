@@ -46,7 +46,7 @@ class Payment(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-# ✅ کلاس جدید برای ذخیره تاریخچه مکالمات
+# ✅ کلاس برای ذخیره تاریخچه مکالمات
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
@@ -54,4 +54,17 @@ class ChatMessage(Base):
     chat_id = Column(String, index=True)   # شناسه چت تلگرام
     role = Column(String)                  # 'user' یا 'assistant'
     content = Column(Text)                 # متن پیام
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ✅ کلاس جدید برای مدیریت اشتراک‌ها (سیستم پرداخت)
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    chat_id = Column(String, index=True)          # شناسه چت تلگرام
+    plan = Column(String, default="free")         # free / premium / vip
+    search_quota = Column(Integer, default=3)     # تعداد جستجوی مجاز در روز
+    vision_quota = Column(Integer, default=3)     # تعداد تحلیل عکس در روز
+    expires_at = Column(DateTime(timezone=True))  # زمان انقضای اشتراک
     created_at = Column(DateTime(timezone=True), server_default=func.now())
