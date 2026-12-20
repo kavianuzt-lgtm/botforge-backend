@@ -4,8 +4,9 @@ import httpx
 import asyncio
 from fastapi import APIRouter, Request
 from duckduckgo_search import DDGS
+from datetime import datetime, timedelta
 from ..database import SessionLocal
-from ..models import ChatMessage
+from ..models import ChatMessage, Subscription
 
 router = APIRouter()
 
@@ -18,6 +19,25 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL_NAME = "qwen/qwen3.8-27b"
 
 
+async def get_user_subscription(db, chat_id: str) -> dict:
+    """دریافت وضعیت اشتراک کاربر"""
+    sub = db.query(Subscription).filter(
+        Subscription.chat_id == chat_id
+    ).first()
+    
+    if not sub:
+        return {"plan": "free", "search_quota": 3, "vision_quota": 3}
+    
+    if sub.expires_at and sub.expires_at < datetime.utcnow():
+        return {"plan": "free", "search_quota": 3, "vision_quota": 3}
+    
+    return {
+        "plan": sub.plan,
+        "search_quota": sub.search_quota,
+        "vision_quota": sub.vision_quota
+    }
+
+
 async def get_history(db, chat_id: str, limit: int = 10):
     history = db.query(ChatMessage).filter(
         ChatMessage.chat_id == chat_id
@@ -27,13 +47,12 @@ async def get_history(db, chat_id: str, limit: int = 10):
 
 
 async def search_web(query: str, max_results: int = 3) -> str:
-    """جستجوی زنده در اینترنت با DuckDuckGo (دریافت ۳ نتیجه برای دقت بیشتر)"""
+    """جستجوی زنده در اینترنت"""
     def do_search():
         try:
             with DDGS() as ddgs:
                 results = [r for r in ddgs.text(query, max_results=max_results)]
                 if results:
-                    # ترکیب ۳ نتیجه برتر برای دادن زمینه (Context) غنی‌تر به هوش مصنوعی
                     context = "\n".join([f"- {r['title']}: {r['body']}" for r in results])
                     return f"🔍 اطلاعات یافت‌شده در وب:\n{context}"
                 return ""
@@ -73,6 +92,111 @@ async def download_telegram_photo(file_id: str) -> str:
         return base64.b64encode(file_response.content).decode("utf-8")
 
 
+async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None):
+    """ارسال پیام به تلگرام"""
+    payload = {"chat_id": chat_id, "text": text}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+    
+    async with httpx.AsyncClient() as client:
+        await client.post(f"{BASE_URL}/sendMessage", json=payload)
+
+
+async def handle_command(chat_id: str, text: str) -> bool:
+    """مدیریت دستورات خاص. اگر دستور بود، پاسخ می‌دهد و True برمی‌گرداند."""
+    
+    if text == "/subscribe" or text == "/plans":
+        plans_text = (
+            "🌟 *پلن‌های اشتراک ربات کاویان* 🌟\n\n"
+            "🆓 *رایگان*\n"
+            "• ۳ جستجوی زنده در روز\n"
+            "• ۳ تحلیل عکس در روز\n"
+            "• حافظه مکالمه فعال ✅\n"
+            "• تحلیل عکس فعال ✅\n\n"
+            "💎 *Premium - ۵۰ ستاره*\n"
+            "• ۵۰ جستجوی زنده در روز\n"
+            "• ۳۰ تحلیل عکس در روز\n"
+            "• ۳۰ روز اعتبار ⏳\n\n"
+            "👑 *VIP - ۱۵۰ ستاره*\n"
+            "• جستجوی نامحدود 🔥\n"
+            "• تحلیل عکس نامحدود 🔥\n"
+            "• ۳۰ روز اعتبار ⏳\n"
+            "• پشتیبانی اختصاصی 🤝\n\n"
+            "برای خرید، یکی از دستورات زیر را بفرست:\n"
+            "/buy_premium\n"
+            "/buy_vip\n\n"
+            "برای دیدن وضعیت فعلی‌ات:\n"
+            "/mystatus"
+        )
+        await send_telegram_message(chat_id, plans_text, parse_mode="Markdown")
+        return True
+    
+    elif text == "/buy_premium":
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"{BASE_URL}/createInvoiceLink",
+                json={
+                    "user_id": int(chat_id),
+                    "title": "اشتراک Premium - ربات کاویان",
+                    "description": "۵۰ جستجو و ۳۰ تحلیل عکس به مدت ۳۰ روز",
+                    "payload": f"sub_{chat_id}_premium",
+                    "currency": "XTR",
+                    "amount": 50
+                }
+            )
+            result = response.json()
+        
+        if result.get("ok"):
+            invoice_text = f"💎 برای فعال‌سازی اشتراک Premium، روی لینک زیر بزن:\n\n{result['result']}"
+        else:
+            invoice_text = "⚠️ خطا در ساخت فاکتور. لطفاً دوباره تلاش کن."
+        
+        await send_telegram_message(chat_id, invoice_text)
+        return True
+    
+    elif text == "/buy_vip":
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"{BASE_URL}/createInvoiceLink",
+                json={
+                    "user_id": int(chat_id),
+                    "title": "اشتراک VIP - ربات کاویان",
+                    "description": "دسترسی نامحدود به مدت ۳۰ روز",
+                    "payload": f"sub_{chat_id}_vip",
+                    "currency": "XTR",
+                    "amount": 150
+                }
+            )
+            result = response.json()
+        
+        if result.get("ok"):
+            invoice_text = f"👑 برای فعال‌سازی اشتراک VIP، روی لینک زیر بزن:\n\n{result['result']}"
+        else:
+            invoice_text = "⚠️ خطا در ساخت فاکتور. لطفاً دوباره تلاش کن."
+        
+        await send_telegram_message(chat_id, invoice_text)
+        return True
+    
+    elif text == "/mystatus":
+        db = SessionLocal()
+        try:
+            sub = await get_user_subscription(db, chat_id)
+            status_text = (
+                f"📊 *وضعیت اشتراک تو*\n\n"
+                f"🎫 پلن: *{sub['plan'].upper()}*\n"
+                f"🔍 جستجوی مجاز: {sub['search_quota']}\n"
+                f"📸 تحلیل عکس مجاز: {sub['vision_quota']}\n\n"
+                f"برای ارتقا، دستور /subscribe رو بزن 🌟"
+            )
+        finally:
+            db.close()
+        
+        await send_telegram_message(chat_id, status_text, parse_mode="Markdown")
+        return True
+    
+    return False
+
+
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
     data = await request.json()
@@ -90,6 +214,12 @@ async def telegram_webhook(request: Request):
     db = SessionLocal()
     try:
         history = await get_history(db, chat_id)
+        
+        # حالت ۰: دستورات خاص
+        if "text" in message:
+            text = message["text"].strip()
+            if await handle_command(chat_id, text):
+                return {"ok": True}
         
         # حالت ۱: پیام عکس 📸
         if "photo" in message:
@@ -116,21 +246,39 @@ async def telegram_webhook(request: Request):
             except Exception as e:
                 response_text = f"⚠️ خطا: {str(e)}"
         
-        # حالت ۲: پیام متنی 💬 (با جستجوی هوشمند تقویت‌شده)
+        # حالت ۲: پیام متنی 💬 (با جستجوی هوشمند)
         elif "text" in message:
             user_text = message["text"]
             user_content = user_text
             
-            # ۱. جستجوی زنده در اینترنت
+            # بررسی محدودیت جستجو برای کاربران رایگان
+            user_sub = await get_user_subscription(db, chat_id)
+            if user_sub["plan"] == "free":
+                today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+                today_messages = db.query(ChatMessage).filter(
+                    ChatMessage.chat_id == chat_id,
+                    ChatMessage.role == "assistant",
+                    ChatMessage.created_at >= today_start
+                ).count()
+                
+                if today_messages >= user_sub["search_quota"]:
+                    response_text = (
+                        "🌟 *محدودیت رایگان!*\n\n"
+                        "تو امروز ۳ جستجوی رایگانت رو استفاده کردی.\n\n"
+                        "برای دسترسی نامحدود به جستجو و تحلیل عکس، "
+                        "دستور /subscribe رو بزن و اشتراک تهیه کن! 💎"
+                    )
+                    await send_telegram_message(chat_id, response_text, parse_mode="Markdown")
+                    return {"ok": True}
+            
+            # جستجوی زنده در اینترنت
             web_context = await search_web(user_text)
             
-            # ۲. ساخت پرامپت هوشمند
+            # ساخت پرامپت هوشمند
             system_prompt = f"تو یک دستیار هوشمند، دوستانه و مفید به نام 'ربات کاویان' هستی. کاربر با نام {user_name} است. کوتاه، جذاب و به فارسی پاسخ بده. به تاریخچه مکالمه توجه کن."
             
             if web_context:
                 system_prompt += f"\n\n🌐 لطفاً برای پاسخ دادن به سوال کاربر، حتماً از این اطلاعات به‌روز اینترنتی استفاده کن:\n{web_context}"
-            else:
-                system_prompt += "\n\n⚠️ نکته: جستجو در اینترنت نتیجه‌ای نداشت. اگر سوال درباره اطلاعات لحظه‌ای است، صادقانه بگو که جستجو نتیجه‌ای نداد."
             
             messages = [{"role": "system", "content": system_prompt}]
             
@@ -156,11 +304,7 @@ async def telegram_webhook(request: Request):
     finally:
         db.close()
     
-    async with httpx.AsyncClient() as client:
-        await client.post(
-            f"{BASE_URL}/sendMessage",
-            json={"chat_id": chat_id, "text": response_text}
-        )
+    await send_telegram_message(chat_id, response_text)
     
     return {"ok": True}
 
