@@ -1,8 +1,9 @@
 import os
 import base64
 import httpx
+import asyncio
 from fastapi import APIRouter, Request
-from duckduckgo_search import AsyncDDGS
+from duckduckgo_search import DDGS
 from ..database import SessionLocal
 from ..models import ChatMessage
 
@@ -26,15 +27,19 @@ async def get_history(db, chat_id: str, limit: int = 10):
 
 
 async def search_web(query: str, max_results: int = 1) -> str:
-    """جستجوی زنده در اینترنت با DuckDuckGo"""
-    try:
-        async with AsyncDDGS() as ddgs:
-            results = [r async for r in ddgs.text(query, max_results=max_results)]
-            if results:
-                return f"🔍 اطلاعات یافت‌شده در وب: {results[0]['title']} | {results[0]['body']}"
-            return ""
-    except Exception as e:
-        return f"⚠️ خطا در جستجو: {str(e)}"
+    """جستجوی زنده در اینترنت با DuckDuckGo (اجرا در Thread جداگانه برای جلوگیری از مسدود شدن سرور)"""
+    def do_search():
+        try:
+            with DDGS() as ddgs:
+                results = [r for r in ddgs.text(query, max_results=max_results)]
+                if results:
+                    return f"🔍 اطلاعات یافت‌شده در وب: {results[0]['title']} | {results[0]['body']}"
+                return ""
+        except Exception as e:
+            return f"⚠️ خطا در جستجو: {str(e)}"
+    
+    # اجرای تابع همگام در یک رشته‌ی جداگانه (Best Practice در FastAPI)
+    return await asyncio.to_thread(do_search)
 
 
 async def call_groq(messages: list, is_vision: bool = False) -> str:
