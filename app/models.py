@@ -68,7 +68,7 @@ class Subscription(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-# 🤖 جدول جدید: ربات‌های تولید شده توسط هوش مصنوعی
+# 🤖 جدول ربات‌های تولید شده توسط هوش مصنوعی
 class GeneratedBot(Base):
     __tablename__ = "generated_bots"
     
@@ -78,22 +78,26 @@ class GeneratedBot(Base):
     # مشخصات ربات
     bot_name = Column(String)
     description = Column(Text)
-    bot_token = Column(String, nullable=True)       # توکن BotFather (اختیاری)
-    bot_username = Column(String, nullable=True)    # یوزرنیم ربات
+    
+    # 🔑 توکن و اتصال تلگرام
+    bot_token = Column(String, nullable=True)       # توکن BotFather
+    bot_username = Column(String, nullable=True)    # یوزرنیم ربات جدید
+    webhook_url = Column(String, nullable=True)     # آدرس وب‌هوک
+    is_connected = Column(Boolean, default=False)   # آیا وب‌هوک وصل شده؟
     
     # مغز ربات (تولید شده توسط هوش مصنوعی)
-    ai_prompt = Column(Text)                        # پرامپت اصلی
-    commands = Column(JSON)                         # دستورات
-    welcome_message = Column(Text)                  # پیام خوش‌آمدگویی
-    help_message = Column(Text)                     # پیام راهنما
+    ai_prompt = Column(Text)
+    commands = Column(JSON)
+    welcome_message = Column(Text)
+    help_message = Column(Text)
     
     # تست و وضعیت
-    test_questions = Column(JSON)                   # سوالات تستی
-    test_result = Column(Text)                      # نتیجه تست
-    status = Column(String, default="building")     # building, testing, active, inactive
+    test_questions = Column(JSON)
+    test_result = Column(Text)
+    status = Column(String, default="building")     # building, testing, waiting_token, active
     
     # اشتراک و آپدیت
-    subscription_status = Column(String, default="free")  # free, premium
+    subscription_status = Column(String, default="free")
     next_update_at = Column(DateTime(timezone=True), nullable=True)
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
