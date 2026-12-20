@@ -12,3 +12,4 @@ httpx
 python-dotenv
 alembic
 python-multipart
+duckduckgo-search>=6.0.0
