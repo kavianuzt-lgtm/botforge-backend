@@ -19,7 +19,40 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 MODEL_NAME = "qwen/qwen3.8-27b"
 
-# State Machine پیشرفته
+# 🪄 تعریف قالب‌های آماده‌ی هوشمند
+TEMPLATES = {
+    "tpl_shop": {
+        "type": "shop",
+        "name": "🛍️ فروشگاه آنلاین",
+        "desc": "مدیریت سفارش، کاتالوگ محصول و پاسخ به مشتریان",
+        "prompt_hint": "یک ربات فروشگاهی حرفه‌ای که محصولات را معرفی می‌کند، به سوالات مشتریان پاسخ می‌دهد و فرآیند سفارش‌گیری را ساده می‌کند."
+    },
+    "tpl_quiz": {
+        "type": "game",
+        "name": "🎮 بازی کوییز و مسابقه",
+        "desc": "سوالات چندگزینه‌ای، سیستم امتیازدهی و لیدربورد",
+        "prompt_hint": "یک ربات بازی تعاملی که سوالات چندگزینه‌ای می‌پرسد، امتیاز کاربر را محاسبه می‌کند و در پایان رتبه‌ی او را اعلام می‌کند."
+    },
+    "tpl_airdrop": {
+        "type": "airdrop",
+        "name": "💰 ایردراپ و کریپتو",
+        "desc": "شرط عضویت در کانال، شمارش دعوت‌ها و توزیع پاداش",
+        "prompt_hint": "یک ربات مدیریت ایردراپ که کاربران را برای عضویت در کانال راهنمایی می‌کند، لینک دعوت می‌سازد و شرایط دریافت پاداش را بررسی می‌کند."
+    },
+    "tpl_school": {
+        "type": "education",
+        "name": "📚 دستیار آموزشی",
+        "desc": "پاسخ به سوالات درسی، برنامه کلاسی و آزمون آنلاین",
+        "prompt_hint": "یک ربات آموزشی دلسوز و دقیق که به سوالات درسی پاسخ می‌دهد، نکات کلیدی را توضیح می‌دهد و می‌تواند آزمون‌های کوتاه برگزار کند."
+    },
+    "tpl_custom": {
+        "type": "custom",
+        "name": "⚙️ کاملاً سفارشی",
+        "desc": "ایده‌ی خاص خودت را بنویس تا برایت بسازم",
+        "prompt_hint": "بر اساس توضیحات دقیق کاربر، یک ربات کاملاً سفارشی و منحصربه‌فرد طراحی کن."
+    }
+}
+
 pending_bot_creation = {}
 
 
@@ -30,42 +63,13 @@ async def get_user_subscription(db, chat_id: str) -> dict:
     return {"plan": sub.plan, "search_quota": sub.search_quota, "vision_quota": sub.vision_quota}
 
 
-async def get_history(db, chat_id: str, limit: int = 10):
-    history = db.query(ChatMessage).filter(ChatMessage.chat_id == chat_id).order_by(ChatMessage.created_at.desc()).limit(limit).all()
-    history.reverse()
-    return history
-
-
-async def search_web(query: str, max_results: int = 3) -> str:
-    def do_search():
-        try:
-            with DDGS() as ddgs:
-                results = [r for r in ddgs.text(query, max_results=max_results)]
-                if results:
-                    return "🔍 اطلاعات وب:\n" + "\n".join([f"- {r['title']}: {r['body']}" for r in results])
-                return ""
-        except Exception as e:
-            return f"⚠️ خطا در جستجو: {str(e)}"
-    return await asyncio.to_thread(do_search)
-
-
 async def call_groq(messages: list, is_vision: bool = False) -> str:
     headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
-    payload = {"model": MODEL_NAME, "messages": messages, "temperature": 0.7, "max_tokens": 1000 if is_vision else 800}
+    payload = {"model": MODEL_NAME, "messages": messages, "temperature": 0.7, "max_tokens": 800}
     async with httpx.AsyncClient(timeout=90.0) as client:
         response = await client.post(GROQ_URL, json=payload, headers=headers)
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
-
-
-async def download_telegram_photo(file_id: str) -> str:
-    async with httpx.AsyncClient() as client:
-        file_info = await client.get(f"{BASE_URL}/getFile", params={"file_id": file_id})
-        file_info.raise_for_status()
-        file_path = file_info.json()["result"]["file_path"]
-        file_response = await client.get(f"{FILE_URL}/{file_path}")
-        file_response.raise_for_status()
-        return base64.b64encode(file_response.content).decode("utf-8")
 
 
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
@@ -83,52 +87,15 @@ def create_inline_keyboard(buttons: list) -> dict:
     return keyboard
 
 
-# 🎨 تولید لوگوی خودکار با هوش مصنوعی
-async def generate_ai_logo(bot_name: str, bot_type: str) -> bytes:
-    type_emojis = {
-        "game": "gaming, playful, colorful",
-        "airdrop": "crypto, blockchain, modern",
-        "shop": "shopping, elegant, professional",
-        "education": "learning, academic, friendly",
-        "custom": "modern, versatile, clean"
-    }
-    style = type_emojis.get(bot_type, "modern, clean")
-    prompt = f"Professional logo for Telegram bot named '{bot_name}', {style} style, minimalist, vibrant colors, square format, high quality"
-    
-    url = f"https://image.pollinations.ai/prompt/{prompt}?width=512&height=512&nologo=true"
-    
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.get(url)
-        response.raise_for_status()
-        return response.content
-
-
-# 🔌 سیستم تشخیص و اتصال ابزارها
-async def detect_and_attach_tools(bot_type: str, details: str) -> list:
-    tools = []
-    if bot_type == "game":
-        tools.extend(["score_system", "leaderboard"])
-    elif bot_type == "airdrop":
-        tools.extend(["crypto_price_api", "wallet_check"])
-    elif bot_type == "shop":
-        tools.extend(["currency_converter", "payment_system"])
-    elif bot_type == "education":
-        tools.extend(["quiz_system", "certificate_generator"])
-    return tools
-
-
-async def handle_makebot_step(chat_id: str, user_text: str, user_name: str, db, is_photo: bool = False, photo_file_id: str = None):
+async def handle_makebot_step(chat_id: str, user_text: str, db):
     state = pending_bot_creation.get(chat_id)
     if not state:
         return False
 
     stage = state.get("stage")
     
-    if stage == "selecting_type":
-        await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌های زیر استفاده کنید.")
-        return True
-
-    elif stage == "collecting_details":
+    # مرحله ۱: کاربر جزئیات قالب را وارد می‌کند
+    if stage == "collecting_details":
         state["data"]["details"] = user_text
         state["stage"] = "selecting_logo"
         
@@ -138,23 +105,24 @@ async def handle_makebot_step(chat_id: str, user_text: str, user_name: str, db, 
         
         await send_telegram_message(
             chat_id,
-            "🎨 *مرحله ۳: هویت بصری*\n\nآیا می‌خواهید لوگوی ربات را خودتان ارسال کنید یا من یک لوگوی حرفه‌ای با هوش مصنوعی برایتان بسازم؟",
+            "🎨 *مرحله‌ی هویت بصری*\n\n"
+            "آیا می‌خواهید لوگوی ربات را خودتان ارسال کنید یا من یک لوگوی حرفه‌ای با هوش مصنوعی برایتان بسازم؟",
             parse_mode="Markdown",
             reply_markup=keyboard
         )
         return True
 
     elif stage == "selecting_logo":
-        await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌های زیر استفاده کنید.")
+        await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌های بالا استفاده کنید.")
         return True
 
     elif stage == "waiting_for_logo_photo":
-        if is_photo and photo_file_id:
-            state["data"]["logo_file_id"] = photo_file_id
+        if "photo" in state.get("last_message", {}):
+            state["data"]["logo_file_id"] = state["last_message"]["photo"][-1]["file_id"]
             state["stage"] = "preview"
             await show_preview(chat_id, state)
         else:
-            await send_telegram_message(chat_id, "⚠️ لطفاً یک عکس به عنوان لوگو ارسال کنید. (برای لغو /cancel را بزنید)")
+            await send_telegram_message(chat_id, "⚠️ لطفاً یک عکس به عنوان لوگو ارسال کنید. (برای لغو: /cancel)")
         return True
 
     elif stage == "preview":
@@ -165,16 +133,15 @@ async def handle_makebot_step(chat_id: str, user_text: str, user_name: str, db, 
 
 
 async def show_preview(chat_id: str, state: dict):
-    bot_type = state.get("bot_type", "نامشخص")
+    tpl_key = state.get("template_key", "tpl_custom")
+    tpl = TEMPLATES.get(tpl_key, TEMPLATES["tpl_custom"])
     details = state.get("data", {}).get("details", "نامشخص")
     logo_choice = "تولید خودکار" if state.get("logo_choice") == "ai_generated" else "ارسال توسط کاربر"
     
-    type_names = {"game": "🎮 بازی", "airdrop": "💰 ایردراپ", "shop": "🛍️ فروشگاهی", "education": "📚 آموزشی", "custom": "⚙️ سفارشی"}
-    
     preview_text = (
         f"📋 *پیش‌نمایش ربات شما:*\n\n"
-        f"🏷️ نوع: {type_names.get(bot_type, bot_type)}\n"
-        f"📝 جزئیات: {details[:100]}...\n"
+        f"🏷️ قالب: {tpl['name']}\n"
+        f"📝 جزئیات شما: {details}\n"
         f"🎨 لوگو: {logo_choice}\n\n"
         f"آیا این اطلاعات درست است؟"
     )
@@ -190,7 +157,6 @@ async def show_preview(chat_id: str, state: dict):
 async def run_advanced_tests(bot_prompt: str, test_questions: list, bot_name: str) -> tuple:
     tests = []
     score = 0
-    
     # تست ۱: شخصیت
     try:
         res = await call_groq([{"role": "system", "content": bot_prompt}, {"role": "user", "content": "سلام! تو کی هستی؟"}])
@@ -256,12 +222,14 @@ async def run_advanced_tests(bot_prompt: str, test_questions: list, bot_name: st
 
 
 async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
-    bot_type = state["bot_type"]
+    tpl_key = state.get("template_key", "tpl_custom")
+    tpl = TEMPLATES.get(tpl_key, TEMPLATES["tpl_custom"])
     details = state["data"].get("details", "")
     
     generation_prompt = f"""
-تو یک معمار حرفه‌ای ربات‌های تلگرام هستی. کاربر یک ربات از نوع '{bot_type}' می‌خواهد.
-جزئیات درخواست کاربر: {details}
+تو یک معمار حرفه‌ای ربات‌های تلگرام هستی. کاربر می‌خواهد یک ربات با قالب '{tpl['name']}' بسازد.
+راهنمای هوش مصنوعی برای این قالب: {tpl['prompt_hint']}
+جزئیات اختصاصی کاربر: {details}
 
 یک ساختار کامل و حرفه‌ای برای این ربات طراحی کن و خروجی را دقیقاً در فرمت JSON زیر بده:
 {{
@@ -270,8 +238,8 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     "commands": {{
         "/start": "توضیح دستور",
         "/help": "توضیح دستور",
-        "/action1": "دستور اختصاصی مرتبط با نوع ربات",
-        "/action2": "دستور اختصاصی مرتبط با نوع ربات"
+        "/action1": "دستور اختصاصی مرتبط با این ربات",
+        "/action2": "دستور اختصاصی مرتبط با این ربات"
     }},
     "welcome_message": "پیام خوش‌آمدگویی دوستانه و جذاب به فارسی",
     "help_message": "راهنمای شفاف استفاده از ربات به فارسی",
@@ -301,7 +269,7 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     new_bot = GeneratedBot(
         creator_chat_id=chat_id,
         bot_name=bot_structure.get("bot_name", "ربات هوشمند"),
-        description=f"Type: {bot_type}, Details: {details}",
+        description=f"Template: {tpl['name']}, Details: {details}",
         ai_prompt=bot_structure.get("ai_prompt", ""),
         commands=bot_structure.get("commands", {}),
         welcome_message=bot_structure.get("welcome_message", ""),
@@ -314,24 +282,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     db.refresh(new_bot)
     
     state["bot_id"] = new_bot.id
-    
-    # 🎨 تولید و تنظیم لوگوی خودکار (اگر کاربر انتخاب کرده باشد)
-    if state.get("logo_choice") == "ai_generated":
-        try:
-            await send_telegram_message(chat_id, "🎨 در حال تولید لوگوی حرفه‌ای با هوش مصنوعی...")
-            logo_bytes = await generate_ai_logo(new_bot.bot_name, bot_type)
-            state["data"]["logo_bytes"] = logo_bytes
-            # نکته: تنظیم لوگو روی ربات فرزند بعد از دریافت توکن انجام می‌شود
-        except Exception as e:
-            print(f"Logo generation error: {e}")
-    
-    # 🔌 تشخیص و اتصال ابزارها
-    tools = await detect_and_attach_tools(bot_type, details)
-    # اضافه کردن ابزارها به دستورات (به صورت موقت در JSON)
-    current_commands = new_bot.commands or {}
-    current_commands["_attached_tools"] = tools
-    new_bot.commands = current_commands
-    db.commit()
     
     await send_telegram_message(chat_id, "🧪 در حال اجرای تست‌های پیشرفته ۵ مرحله‌ای... ⏳")
     
@@ -366,7 +316,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
 @router.post("/callback")
 async def handle_callback(request: Request):
     data = await request.json()
-    
     if "callback_query" not in data:
         return {"ok": True}
     
@@ -381,28 +330,24 @@ async def handle_callback(request: Request):
             await send_telegram_message(chat_id, "⚠️ جلسه ساخت ربات منقضی شده است. لطفاً /makebot را دوباره بزنید.")
             return {"ok": True}
         
-        if callback_data in ["type_game", "type_airdrop", "type_shop", "type_education", "type_custom"]:
-            types_map = {"type_game": "game", "type_airdrop": "airdrop", "type_shop": "shop", "type_education": "education", "type_custom": "custom"}
-            state["bot_type"] = types_map[callback_data]
+        # انتخاب قالب آماده
+        if callback_data.startswith("tpl_"):
+            state["template_key"] = callback_data
             state["stage"] = "collecting_details"
             state["data"] = {}
             
-            prompts = {
-                "game": "۲ سوال کوتاه و مشخص درباره‌ی بازی بپرس (مثلاً: ژانر بازی، تک‌نفره یا چندنفره، سیستم امتیازدهی).",
-                "airdrop": "۲ سوال کوتاه درباره‌ی ایردراپ بپرس (مثلاً: نوع توکن، شرایط شرکت مثل عضویت در کانال، روش توزیع).",
-                "shop": "۲ سوال کوتاه درباره‌ی فروشگاه بپرس (مثلاً: نوع محصولات، روش پرداخت، نحوه ارسال).",
-                "education": "۲ سوال کوتاه درباره‌ی آموزش بپرس (مثلاً: مقطع تحصیلی، روش آزمون‌گیری، صدور گواهی).",
-                "custom": "۲ سوال کوتاه برای شفاف‌سازی دقیق‌تر خواسته‌ی کاربر بپرس."
-            }
-            
-            ai_response = await call_groq([
-                {"role": "system", "content": "تو یک دستیار حرفه‌ای ساخت ربات هستی. فقط سوالات را به فارسی و واضح بپرس."},
-                {"role": "user", "content": prompts[state["bot_type"]]}
-            ])
+            tpl = TEMPLATES[callback_data]
+            if callback_data == "tpl_custom":
+                question = "لطفاً ایده‌ی ربات خود را با جزئیات بنویسید (مثلاً: رباتی که جوک تعریف می‌کند و امتیاز می‌دهد)."
+            else:
+                question = f"عالیه! فقط **اسم برند/موضوع** و **یک ویژگی خاص** که می‌خواهی داشته باشد را بنویس.\n(مثلاً: فروشگاه کفش اسپرت با امکان ثبت سفارش)"
             
             await send_telegram_message(
                 chat_id,
-                f"🛠️ *مرحله ۲: جزئیات*\n\n{ai_response}\n\n(لطفاً پاسخ هر دو سوال را در یک پیام بفرستید)\n\n🔙 برای بازگشت: /back",
+                f"🛠️ *مرحله‌ی شخصی‌سازی*\n\n"
+                f"قالب انتخاب‌شده: {tpl['name']}\n\n"
+                f"{question}\n\n"
+                f"🔙 برای بازگشت: /back",
                 parse_mode="Markdown"
             )
         
@@ -433,27 +378,16 @@ async def handle_callback(request: Request):
                 keyboard = create_inline_keyboard([
                     [("📷 خودم عکس می‌فرستم", "logo_user"), ("🤖 هوش مصنوعی بسازد", "logo_ai")]
                 ])
-                await send_telegram_message(
-                    chat_id,
-                    "🔙 به مرحله قبل برگشتید.\n\n🎨 لطفاً انتخاب کنید:",
-                    parse_mode="Markdown",
-                    reply_markup=keyboard
-                )
+                await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\n🎨 لطفاً انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
             elif current_stage == "collecting_details":
-                state["stage"] = "selecting_type"
+                state["stage"] = "choosing_template"
                 keyboard = create_inline_keyboard([
-                    [("🎮 بازی", "type_game"), ("💰 ایردراپ", "type_airdrop")],
-                    [("🛍️ فروشگاه", "type_shop"), ("📚 آموزش", "type_education")],
-                    [("⚙️ سفارشی", "type_custom")]
+                    [(TEMPLATES["tpl_shop"]["name"], "tpl_shop"), (TEMPLATES["tpl_quiz"]["name"], "tpl_quiz")],
+                    [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
+                    [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
                 ])
-                await send_telegram_message(
-                    chat_id,
-                    "🔙 به مرحله قبل برگشتید.\n\n🏭 لطفاً نوع ربات را انتخاب کنید:",
-                    parse_mode="Markdown",
-                    reply_markup=keyboard
-                )
+                await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\n🏭 لطفاً یک قالب انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
         
-        # پاسخ به callback برای بستن حالت loading
         await send_telegram_message(chat_id, "✅", reply_markup={"inline_keyboard": []})
         
     except Exception as e:
@@ -475,16 +409,16 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         current_stage = state["stage"]
         
         if current_stage == "collecting_details":
-            state["stage"] = "selecting_type"
+            state["stage"] = "choosing_template"
             keyboard = create_inline_keyboard([
-                [("🎮 بازی", "type_game"), ("💰 ایردراپ", "type_airdrop")],
-                [("🛍️ فروشگاه", "type_shop"), ("📚 آموزش", "type_education")],
-                [("⚙️ سفارشی", "type_custom")]
+                [(TEMPLATES["tpl_shop"]["name"], "tpl_shop"), (TEMPLATES["tpl_quiz"]["name"], "tpl_quiz")],
+                [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
+                [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
             ])
-            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\n🏭 لطفاً نوع ربات را انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
+            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\n🏭 لطفاً یک قالب انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
         elif current_stage == "selecting_logo":
             state["stage"] = "collecting_details"
-            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\nلطفاً دوباره به سوالات پاسخ دهید.")
+            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.\n\nلطفاً دوباره جزئیات را وارد کنید.")
         elif current_stage == "preview":
             state["stage"] = "selecting_logo"
             keyboard = create_inline_keyboard([
@@ -494,18 +428,18 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         return True
 
     if text == "/makebot":
-        pending_bot_creation[chat_id] = {"stage": "selecting_type"}
+        pending_bot_creation[chat_id] = {"stage": "choosing_template"}
         
         keyboard = create_inline_keyboard([
-            [("🎮 بازی", "type_game"), ("💰 ایردراپ", "type_airdrop")],
-            [("🛍️ فروشگاه", "type_shop"), ("📚 آموزش", "type_education")],
-            [("⚙️ سفارشی", "type_custom")]
+            [(TEMPLATES["tpl_shop"]["name"], "tpl_shop"), (TEMPLATES["tpl_quiz"]["name"], "tpl_quiz")],
+            [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
+            [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
         ])
         
         await send_telegram_message(
             chat_id,
-            "🏭 *کارخانه‌ی ساخت ربات هوشمند*\n\n"
-            "لطفاً نوع رباتی که می‌خواهید بسازید را انتخاب کنید:\n\n"
+            "🏭 *کارخانه‌ی هوشمند ساخت ربات*\n\n"
+            "برای ساخت ربات در ۱ دقیقه، یکی از قالب‌های آماده‌ی زیر را انتخاب کنید:\n\n"
             "🔙 برای بازگشت در هر مرحله: /back\n"
             "❌ برای لغو: /cancel",
             parse_mode="Markdown",
@@ -525,18 +459,6 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
             username = bot.bot_username or "نامشخص"
             bot_list += f"{status_emoji} *{bot.bot_name}*\n   @{username}\n   وضعیت: {bot.status}\n\n"
         await send_telegram_message(chat_id, bot_list, parse_mode="Markdown")
-        return True
-    
-    elif text in ["/subscribe", "/plans"]:
-        await send_telegram_message(
-            chat_id,
-            "🌟 *پلن‌های اشتراک*\n\n"
-            "🆓 *رایگان*: ۳ جستجو/روز، ساخت ۱ ربات\n"
-            "💎 *Premium (۵۰ ستاره)*: ۵۰ جستجو، ساخت ۵ ربات\n"
-            "👑 *VIP (۱۵۰ ستاره)*: نامحدود + آپدیت ماهانه\n\n"
-            "برای خرید: /buy_premium یا /buy_vip",
-            parse_mode="Markdown"
-        )
         return True
     
     return False
@@ -559,8 +481,8 @@ async def telegram_webhook(request: Request):
     db = SessionLocal()
     try:
         if chat_id in pending_bot_creation:
-            is_photo = "photo" in message
-            photo_file_id = message["photo"][-1]["file_id"] if is_photo else None
+            state = pending_bot_creation[chat_id]
+            state["last_message"] = message # ذخیره برای دسترسی به عکس
             user_text = message.get("text", "").strip()
             
             if user_text == "/cancel":
@@ -572,7 +494,7 @@ async def telegram_webhook(request: Request):
                 if await handle_command(chat_id, user_text, user_name, db):
                     return {"ok": True}
                 
-            if await handle_makebot_step(chat_id, user_text, user_name, db, is_photo, photo_file_id):
+            if await handle_makebot_step(chat_id, user_text, db):
                 return {"ok": True}
         
         if "text" in message:
@@ -582,7 +504,7 @@ async def telegram_webhook(request: Request):
         await send_telegram_message(
             chat_id,
             "👋 سلام! من دستیار هوشمند شما هستم.\n"
-            "برای ساخت یک ربات حرفه‌ای، دستور /makebot را بفرستید.\n"
+            "برای ساخت یک ربات حرفه‌ای در ۱ دقیقه، دستور /makebot را بفرستید.\n"
             "برای دیدن ربات‌های خود: /mybots",
             parse_mode="Markdown"
         )
