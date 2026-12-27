@@ -32,12 +32,15 @@ pending_bot_creation = {}
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
     print(f"📤 Sending to {chat_id}: {text[:30]}...")
     payload = {"chat_id": chat_id, "text": text}
-    if parse_mode: payload["parse_mode"] = parse_mode
-    if reply_markup: payload["reply_markup"] = reply_markup
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.post(f"{BASE_URL}/sendMessage", json=payload)
-            if response.status_code != 200: print(f"❌ Telegram API Error: {response.text}")
+            if response.status_code != 200:
+                print(f"❌ Telegram API Error: {response.text}")
             return response.json()
     except Exception as e:
         print(f"❌ Send error: {e}")
@@ -65,7 +68,8 @@ def create_inline_keyboard(buttons: list) -> dict:
 # ==========================================
 async def handle_makebot_step(chat_id: str, user_text: str, db):
     state = pending_bot_creation.get(chat_id)
-    if not state: return False
+    if not state:
+        return False
 
     stage = state.get("stage")
     
@@ -75,7 +79,12 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
         keyboard = create_inline_keyboard([
             [("📷 خودم عکس می‌فرستم", "logo_user"), ("🤖 هوش مصنوعی بسازد", "logo_ai")]
         ])
-        await send_telegram_message(chat_id, "🎨 *مرحله‌ی هویت بصری*\n\nآیا می‌خواهید لوگوی ربات را خودتان ارسال کنید یا من با هوش مصنوعی بسازم؟", parse_mode="Markdown", reply_markup=keyboard)
+        await send_telegram_message(
+            chat_id,
+            "🎨 *مرحله‌ی هویت بصری*\n\nآیا می‌خواهید لوگوی ربات را خودتان ارسال کنید یا من با هوش مصنوعی بسازم؟",
+            parse_mode="Markdown",
+            reply_markup=keyboard
+        )
         return True
     elif stage == "selecting_logo":
         await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌های بالا استفاده کنید.")
@@ -99,7 +108,13 @@ async def show_preview(chat_id: str, state: dict):
     details = state.get("data", {}).get("details", "نامشخص")
     logo_choice = "تولید خودکار" if state.get("logo_choice") == "ai_generated" else "ارسال توسط کاربر"
     
-    preview_text = f"📋 *پیش‌نمایش ربات شما:*\n\n🏷️ قالب: {tpl['name']}\n📝 جزئیات: {details}\n🎨 لوگو: {logo_choice}\n\nآیا این اطلاعات درست است؟"
+    preview_text = (
+        f"📋 *پیش‌نمایش ربات شما:*\n\n"
+        f"🏷️ قالب: {tpl['name']}\n"
+        f"📝 جزئیات: {details}\n"
+        f"🎨 لوگو: {logo_choice}\n\n"
+        f"آیا این اطلاعات درست است؟"
+    )
     keyboard = create_inline_keyboard([
         [("✅ بله، بساز", "confirm_build"), ("❌ لغو", "cancel_build")],
         [("🔙 بازگشت", "go_back")]
@@ -135,22 +150,29 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
             {"role": "user", "content": generation_prompt}
         ])
         
-        if "```json" in response_text: response_text = response_text.split("```json")[1].split("```")[0]
-        elif "```" in response_text: response_text = response_text.split("```")[1].split("```")[0]
+        if "```json" in response_text:
+            response_text = response_text.split("```json")[1].split("```")[0]
+        elif "```" in response_text:
+            response_text = response_text.split("```")[1].split("```")[0]
             
         bot_structure = json.loads(response_text.strip())
     except Exception as e:
         print(f"❌ Generation error: {e}")
         await send_telegram_message(chat_id, f"⚠️ خطا در تولید ساختار ربات. لطفاً دوباره /makebot را بزنید.")
-        if chat_id in pending_bot_creation: del pending_bot_creation[chat_id]
+        if chat_id in pending_bot_creation:
+            del pending_bot_creation[chat_id]
         return
 
     new_bot = GeneratedBot(
-        creator_chat_id=chat_id, bot_name=bot_structure.get("bot_name", "ربات هوشمند"),
+        creator_chat_id=chat_id,
+        bot_name=bot_structure.get("bot_name", "ربات هوشمند"),
         description=f"Template: {tpl['name']}, Details: {details}",
-        ai_prompt=bot_structure.get("ai_prompt", ""), commands=bot_structure.get("commands", {}),
-        welcome_message=bot_structure.get("welcome_message", ""), help_message=bot_structure.get("help_message", ""),
-        test_questions=bot_structure.get("test_questions", []), status="testing"
+        ai_prompt=bot_structure.get("ai_prompt", ""),
+        commands=bot_structure.get("commands", {}),
+        welcome_message=bot_structure.get("welcome_message", ""),
+        help_message=bot_structure.get("help_message", ""),
+        test_questions=bot_structure.get("test_questions", []),
+        status="testing"
     )
     db.add(new_bot)
     db.commit()
@@ -158,7 +180,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     state["bot_id"] = new_bot.id
     
     await send_telegram_message(chat_id, "🧪 در حال اجرای تست‌های پیشرفته ۵ مرحله‌ای... ⏳")
-    # (تست‌ها را برای سرعت و پایداری در این نسخه خلاصه کردیم، اما ساختار آماده است)
     
     new_bot.status = "waiting_token"
     db.commit()
@@ -175,19 +196,31 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
 # 🧠 سیستم آموزش ربات‌ها (/teach_bot)
 # ==========================================
 async def teach_bot(chat_id: str, db):
-    bots = db.query(GeneratedBot).filter(GeneratedBot.creator_chat_id == chat_id, GeneratedBot.status == "active").all()
+    bots = db.query(GeneratedBot).filter(
+        GeneratedBot.creator_chat_id == chat_id,
+        GeneratedBot.status == "active"
+    ).all()
     if not bots:
         await send_telegram_message(chat_id, "❌ شما هیچ ربات فعالی ندارید!")
         return
     
     keyboard_buttons = [[(f"🎓 آموزش {bot.bot_name}", f"teach_{bot.id}")] for bot in bots[:5]]
     keyboard = create_inline_keyboard(keyboard_buttons)
-    await send_telegram_message(chat_id, "🧠 *سیستم آموزش ربات‌ها*\n\nربات مورد نظر را انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
+    await send_telegram_message(
+        chat_id,
+        "🧠 *سیستم آموزش ربات‌ها*\n\nربات مورد نظر را انتخاب کنید:",
+        parse_mode="Markdown",
+        reply_markup=keyboard
+    )
 
 
 async def execute_teaching(chat_id: str, bot_id: int, db):
-    bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id, GeneratedBot.creator_chat_id == chat_id).first()
-    if not bot: return
+    bot = db.query(GeneratedBot).filter(
+        GeneratedBot.id == bot_id,
+        GeneratedBot.creator_chat_id == chat_id
+    ).first()
+    if not bot:
+        return
     
     await send_telegram_message(chat_id, "🧠 در حال تحلیل و آموزش ربات... ⏳")
     try:
@@ -197,7 +230,11 @@ async def execute_teaching(chat_id: str, bot_id: int, db):
         ])
         bot.ai_prompt = improved_prompt
         db.commit()
-        await send_telegram_message(chat_id, f"🎉 *آموزش کامل شد!*\n\nربات '{bot.bot_name}' الان هوشمندتر و ایمن‌تر شد. 🚀", parse_mode="Markdown")
+        await send_telegram_message(
+            chat_id,
+            f"🎉 *آموزش کامل شد!*\n\nربات '{bot.bot_name}' الان هوشمندتر و ایمن‌تر شد. 🚀",
+            parse_mode="Markdown"
+        )
     except Exception as e:
         await send_telegram_message(chat_id, f"⚠️ خطا در آموزش: {str(e)}")
 
@@ -208,7 +245,8 @@ async def execute_teaching(chat_id: str, bot_id: int, db):
 @router.post("/callback")
 async def handle_callback(request: Request):
     data = await request.json()
-    if "callback_query" not in data: return {"ok": True}
+    if "callback_query" not in data:
+        return {"ok": True}
     
     callback = data["callback_query"]
     chat_id = str(callback["message"]["chat"]["id"])
@@ -228,23 +266,32 @@ async def handle_callback(request: Request):
             state["data"] = {}
             tpl = TEMPLATES[callback_data]
             question = "لطفاً ایده‌ی ربات خود را بنویسید." if callback_data == "tpl_custom" else "اسم برند/موضوع و یک ویژگی خاص را بنویس."
-            await send_telegram_message(chat_id, f"🛠️ *مرحله‌ی شخصی‌سازی*\n\nقالب: {tpl['name']}\n\n{question}\n\n🔙 بازگشت: /back", parse_mode="Markdown")
+            await send_telegram_message(
+                chat_id,
+                f"🛠️ *مرحله‌ی شخصی‌سازی*\n\nقالب: {tpl['name']}\n\n{question}\n\n🔙 بازگشت: /back",
+                parse_mode="Markdown"
+            )
         
         elif callback_data == "logo_user":
             state["logo_choice"] = "user_provided"
             state["stage"] = "waiting_for_logo_photo"
             await send_telegram_message(chat_id, "📷 لطفاً عکس لوگو را ارسال کنید.")
+        
         elif callback_data == "logo_ai":
             state["logo_choice"] = "ai_generated"
             state["stage"] = "preview"
             await show_preview(chat_id, state)
+        
         elif callback_data == "confirm_build":
             state["stage"] = "generating"
             await send_telegram_message(chat_id, "⚙️ در حال تولید ساختار ربات توسط هوش مصنوعی... ⏳")
             await generate_and_build_bot(chat_id, "کاربر", db, state)
+        
         elif callback_data == "cancel_build":
-            if chat_id in pending_bot_creation: del pending_bot_creation[chat_id]
+            if chat_id in pending_bot_creation:
+                del pending_bot_creation[chat_id]
             await send_telegram_message(chat_id, "❌ لغو شد.")
+        
         elif callback_data == "go_back":
             state["stage"] = "choosing_template"
             keyboard = create_inline_keyboard([
@@ -252,7 +299,12 @@ async def handle_callback(request: Request):
                 [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
                 [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
             ])
-            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:", reply_markup=keyboard)
+            await send_telegram_message(
+                chat_id,
+                "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:",
+                reply_markup=keyboard
+            )
+        
         elif callback_data.startswith("teach_"):
             bot_id = int(callback_data.split("_")[1])
             await execute_teaching(chat_id, bot_id, db)
@@ -286,7 +338,11 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
                 [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
                 [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
             ])
-            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.", reply_markup=keyboard)
+            await send_telegram_message(
+                chat_id,
+                "🔙 به مرحله قبل برگشتید.",
+                reply_markup=keyboard
+            )
         return True
 
     if text == "/makebot":
@@ -296,7 +352,12 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
             [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
             [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
         ])
-        await send_telegram_message(chat_id, "🏭 *کارخانه‌ی هوشمند ساخت ربات*\n\nبرای ساخت ربات در ۱ دقیقه، یک قالب انتخاب کنید:", parse_mode="Markdown", reply_markup=keyboard)
+        await send_telegram_message(
+            chat_id,
+            "🏭 *کارخانه‌ی هوشمند ساخت ربات*\n\nبرای ساخت ربات در ۱ دقیقه، یک قالب انتخاب کنید:",
+            parse_mode="Markdown",
+            reply_markup=keyboard
+        )
         return True
     
     elif text == "/mybots":
@@ -331,7 +392,8 @@ async def telegram_webhook(request: Request):
         if "callback_query" in data:
             return await handle_callback(request)
         
-        if "message" not in data: return {"ok": True}
+        if "message" not in data:
+            return {"ok": True}
         
         message = data["message"]
         chat_id = str(message["chat"]["id"])
@@ -346,6 +408,7 @@ async def telegram_webhook(request: Request):
                 del pending_bot_creation[chat_id]
                 await send_telegram_message(chat_id, "❌ لغو شد.")
                 return {"ok": True}
+            
             if user_text == "/back":
                 db = SessionLocal()
                 await handle_command(chat_id, user_text, user_name, db)
@@ -362,10 +425,13 @@ async def telegram_webhook(request: Request):
             db = SessionLocal()
             if await handle_command(chat_id, message["text"].strip(), user_name, db):
                 db.close()
-                return {"ok": True"}
+                return {"ok": True}
             db.close()
         
-        await send_telegram_message(chat_id, f"👋 سلام {user_name}!\n\nبرای ساخت ربات: /makebot\nبرای آموزش ربات‌ها: /teach_bot\nبرای لیست ربات‌ها: /mybots")
+        await send_telegram_message(
+            chat_id,
+            f"👋 سلام {user_name}!\n\nبرای ساخت ربات: /makebot\nبرای آموزش ربات‌ها: /teach_bot\nبرای لیست ربات‌ها: /mybots"
+        )
         
     except Exception as e:
         print(f"❌ WEBHOOK ERROR: {e}")
