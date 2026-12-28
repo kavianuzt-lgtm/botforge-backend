@@ -1,5 +1,6 @@
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, JSON, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, JSON, ForeignKey, Float
 from sqlalchemy.sql import func
+from sqlalchemy.orm import relationship
 from .database import Base
 
 
@@ -114,3 +115,54 @@ class ChildBotMemory(Base):
     role = Column(String)                          # user یا assistant
     content = Column(Text)                         # محتوای پیام
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ==========================================
+# 🌍 مدل‌های جدید: API Marketplace
+# ==========================================
+
+class APIMarketplace(Base):
+    """جدول لیست ۱۰۰ API موجود در مارکت‌پلیس"""
+    __tablename__ = "api_marketplace"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)       # نام API
+    category = Column(String(50), nullable=False)    # دسته‌بندی (AI, Finance, etc.)
+    provider = Column(String(50), nullable=False)    # ارائه‌دهنده (OpenAI, Google, etc.)
+    description = Column(Text, nullable=True)        # توضیح کوتاه
+    price_monthly = Column(Float, nullable=False)    # قیمت ماهانه به دلار
+    endpoint_url = Column(String(500), nullable=True)# آدرس مستندات API
+    auth_type = Column(String(20), nullable=True)    # Bearer, API-Key, OAuth
+    fair_use_limit = Column(Integer, default=1000)   # سقف استفاده ماهانه
+    icon = Column(String(10), nullable=True)         # ایموجی آیکون
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    
+    subscriptions = relationship("UserAPISubscription", back_populates="api")
+
+
+class UserAPISubscription(Base):
+    """جدول اشتراک کاربران به APIها"""
+    __tablename__ = "user_api_subscriptions"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_chat_id = Column(String(100), nullable=False, index=True)  # شناسه کاربر تلگرام
+    api_id = Column(Integer, ForeignKey("api_marketplace.id"), nullable=False)
+    bot_id = Column(Integer, ForeignKey("generated_bots.id"), nullable=True)  # رباتی که API به آن وصل شده
+    status = Column(String(20), default="active")    # active, expired, cancelled
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=True)  # تاریخ انقضا
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    
+    api = relationship("APIMarketplace", back_populates="subscriptions")
+
+
+class APIUsageLog(Base):
+    """جدول لاگ استفاده از APIها (برای Fair Use Policy)"""
+    __tablename__ = "api_usage_logs"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    subscription_id = Column(Integer, ForeignKey("user_api_subscriptions.id"), nullable=False)
+    bot_id = Column(Integer, ForeignKey("generated_bots.id"), nullable=False)
+    request_count = Column(Integer, default=1)       # تعداد درخواست در این لاگ
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
