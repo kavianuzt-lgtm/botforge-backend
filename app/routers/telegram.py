@@ -3,9 +3,9 @@ import httpx
 import json
 import asyncio
 from fastapi import APIRouter, Request
-from datetime import datetime
+from datetime import datetime, timedelta
 from ..database import SessionLocal
-from ..models import ChatMessage, Subscription, GeneratedBot
+from ..models import ChatMessage, Subscription, GeneratedBot, APIMarketplace, UserAPISubscription
 
 router = APIRouter()
 
@@ -61,6 +61,139 @@ def create_inline_keyboard(buttons: list) -> dict:
     for row in buttons:
         keyboard["inline_keyboard"].append([{"text": btn[0], "callback_data": btn[1]} for btn in row])
     return keyboard
+
+
+# ==========================================
+# 🛒 فروشگاه API (API Store)
+# ==========================================
+async def show_api_store(chat_id: str):
+    """نمایش فروشگاه API با دسته‌بندی"""
+    db = SessionLocal()
+    try:
+        apis = db.query(APIMarketplace).filter(APIMarketplace.is_active == True).all()
+        
+        if not apis:
+            await send_telegram_message(chat_id, "⚠️ فروشگاه در حال به‌روزرسانی است!")
+            return
+        
+        # دسته‌بندی
+        categories = {
+            "AI": "🧠 هوش مصنوعی",
+            "Finance": "💰 مالی",
+            "Social": "📱 شبکه‌های اجتماعی",
+            "Data": "🌍 داده",
+            "Dev": "🛠️ توسعه",
+            "Business": "🏢 کسب‌وکار"
+        }
+        
+        store_text = "🛒 *فروشگاه جهانی API*\n\n"
+        store_text += "هر ماه یک قیمت ثابت بپرداز و به رباتت وصل کن! 💎\n"
+        store_text += "━━━━━━━━━━━━━━━━━━\n\n"
+        
+        for cat_key, cat_name in categories.items():
+            cat_apis = [a for a in apis if a.category == cat_key]
+            if cat_apis:
+                store_text += f"{cat_name}:\n"
+                for api in cat_apis[:3]:
+                    store_text += f"  {api.icon} {api.name} - ${api.price_monthly}/ماه\n"
+                store_text += "\n"
+        
+        store_text += "━━━━━━━━━━━━━━━━━━\n"
+        store_text += "👇 برای خرید، دسته مورد نظر را انتخاب کن:"
+        
+        keyboard = create_inline_keyboard([
+            [("🧠 هوش مصنوعی", "store_cat_AI"), ("💰 مالی", "store_cat_Finance")],
+            [("📱 اجتماعی", "store_cat_Social"), ("🌍 داده", "store_cat_Data")],
+            [("🛠️ توسعه", "store_cat_Dev"), ("🏢 کسب‌وکار", "store_cat_Business")],
+            [("📦 مشاهده همه", "store_cat_ALL")]
+        ])
+        
+        await send_telegram_message(chat_id, store_text, parse_mode="Markdown", reply_markup=keyboard)
+    finally:
+        db.close()
+
+
+async def show_category_apis(chat_id: str, category: str):
+    """نمایش APIهای یک دسته خاص"""
+    db = SessionLocal()
+    try:
+        if category == "ALL":
+            apis = db.query(APIMarketplace).limit(10).all()
+        else:
+            apis = db.query(APIMarketplace).filter(APIMarketplace.category == category).all()
+        
+        if not apis:
+            await send_telegram_message(chat_id, "⚠️ API در این دسته یافت نشد!")
+            return
+        
+        text = f"📦 *APIهای موجود:*\n━━━━━━━━━━━━━━━━━━\n\n"
+        for api in apis:
+            text += f"{api.icon} *{api.name}*\n"
+            text += f"   {api.description}\n"
+            text += f"   💵 ${api.price_monthly}/ماه | 🎯 {api.fair_use_limit} درخواست\n\n"
+        
+        text += "━━━━━━━━━━━━━━━━━━\n👇 برای خرید، روی دکمه بزن:"
+        
+        keyboard = create_inline_keyboard([
+            [(f"💳 خرید {api.name}", f"buy_api_{api.id}")] for api in apis[:5]
+        ] + [[("🔙 بازگشت به فروشگاه", "back_to_store")]])
+        
+        await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+    finally:
+        db.close()
+
+
+async def buy_api(chat_id: str, api_id: int):
+    """خرید اشتراک یک API"""
+    db = SessionLocal()
+    try:
+        api = db.query(APIMarketplace).filter(APIMarketplace.id == api_id).first()
+        if not api:
+            await send_telegram_message(chat_id, "⚠️ API یافت نشد!")
+            return
+        
+        # بررسی اشتراک فعلی
+        existing = db.query(UserAPISubscription).filter(
+            UserAPISubscription.user_chat_id == chat_id,
+            UserAPISubscription.api_id == api_id,
+            UserAPISubscription.status == "active"
+        ).first()
+        
+        if existing:
+            await send_telegram_message(
+                chat_id,
+                f"✅ شما قبلاً اشتراک *{api.name}* را دارید!\n\nمی‌توانید آن را به ربات خود وصل کنید.",
+                parse_mode="Markdown"
+            )
+            return
+        
+        # ایجاد اشتراک جدید (رایگان برای تست - در آینده با پرداخت)
+        new_sub = UserAPISubscription(
+            user_chat_id=chat_id,
+            api_id=api_id,
+            status="active",
+            expires_at=datetime.utcnow() + timedelta(days=30)
+        )
+        db.add(new_sub)
+        db.commit()
+        
+        await send_telegram_message(
+            chat_id,
+            f"🎉 *خرید موفق!*\n━━━━━━━━━━━━━━━━━━\n\n"
+            f"{api.icon} *{api.name}*\n"
+            f"💵 قیمت: ${api.price_monthly}/ماه\n"
+            f"📅 انقضا: ۳۰ روز دیگر\n"
+            f"🎯 سهمیه: {api.fair_use_limit} درخواست\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"✅ این API به حساب شما اضافه شد!\n"
+            f"🤖 برای اتصال به ربات، از دستور /mybots استفاده کنید.",
+            parse_mode="Markdown"
+        )
+    except Exception as e:
+        db.rollback()
+        await send_telegram_message(chat_id, f"⚠️ خطا در خرید: {str(e)}")
+    finally:
+        db.close()
 
 
 # ==========================================
@@ -256,44 +389,10 @@ async def handle_callback(request: Request):
     db = SessionLocal()
     try:
         state = pending_bot_creation.get(chat_id)
-        if not state:
-            await send_telegram_message(chat_id, "⚠️ جلسه منقضی شده. /makebot را بزنید.")
-            return {"ok": True}
         
-        if callback_data.startswith("tpl_"):
-            state["template_key"] = callback_data
-            state["stage"] = "collecting_details"
-            state["data"] = {}
-            tpl = TEMPLATES[callback_data]
-            question = "لطفاً ایده‌ی ربات خود را بنویسید." if callback_data == "tpl_custom" else "اسم برند/موضوع و یک ویژگی خاص را بنویس."
-            await send_telegram_message(
-                chat_id,
-                f"🛠️ *مرحله‌ی شخصی‌سازی*\n\nقالب: {tpl['name']}\n\n{question}\n\n🔙 بازگشت: /back",
-                parse_mode="Markdown"
-            )
-        
-        elif callback_data == "logo_user":
-            state["logo_choice"] = "user_provided"
-            state["stage"] = "waiting_for_logo_photo"
-            await send_telegram_message(chat_id, "📷 لطفاً عکس لوگو را ارسال کنید.")
-        
-        elif callback_data == "logo_ai":
-            state["logo_choice"] = "ai_generated"
-            state["stage"] = "preview"
-            await show_preview(chat_id, state)
-        
-        elif callback_data == "confirm_build":
-            state["stage"] = "generating"
-            await send_telegram_message(chat_id, "⚙️ در حال تولید ساختار ربات توسط هوش مصنوعی... ⏳")
-            await generate_and_build_bot(chat_id, "کاربر", db, state)
-        
-        elif callback_data == "cancel_build":
-            if chat_id in pending_bot_creation:
-                del pending_bot_creation[chat_id]
-            await send_telegram_message(chat_id, "❌ لغو شد.")
-        
-        elif callback_data == "go_back":
-            state["stage"] = "choosing_template"
+        # مدیریت دکمه‌های منوی اصلی
+        if callback_data == "cmd_makebot":
+            pending_bot_creation[chat_id] = {"stage": "choosing_template"}
             keyboard = create_inline_keyboard([
                 [(TEMPLATES["tpl_shop"]["name"], "tpl_shop"), (TEMPLATES["tpl_quiz"]["name"], "tpl_quiz")],
                 [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
@@ -301,9 +400,86 @@ async def handle_callback(request: Request):
             ])
             await send_telegram_message(
                 chat_id,
-                "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:",
+                "🏭 *کارخانه‌ی هوشمند ساخت ربات*\n\nبرای ساخت ربات در ۱ دقیقه، یک قالب انتخاب کنید:",
+                parse_mode="Markdown",
                 reply_markup=keyboard
             )
+        
+        elif callback_data == "cmd_apistore":
+            await show_api_store(chat_id)
+        
+        elif callback_data == "cmd_mybots":
+            bots = db.query(GeneratedBot).filter(GeneratedBot.creator_chat_id == chat_id).all()
+            if not bots:
+                await send_telegram_message(chat_id, "هنوز رباتی نساخته‌اید! با /makebot شروع کنید.")
+            else:
+                bot_list = "🤖 *ربات‌های شما:*\n\n"
+                for bot in bots:
+                    status_emoji = "🟢" if bot.status == "active" else "🟡"
+                    bot_list += f"{status_emoji} *{bot.bot_name}* - {bot.status}\n"
+                await send_telegram_message(chat_id, bot_list, parse_mode="Markdown")
+        
+        elif callback_data == "cmd_teachbot":
+            await teach_bot(chat_id, db)
+        
+        # مدیریت فروشگاه API
+        elif callback_data.startswith("store_cat_"):
+            category = callback_data.replace("store_cat_", "")
+            await show_category_apis(chat_id, category)
+        
+        elif callback_data == "back_to_store":
+            await show_api_store(chat_id)
+        
+        elif callback_data.startswith("buy_api_"):
+            api_id = int(callback_data.split("_")[2])
+            await buy_api(chat_id, api_id)
+        
+        # مدیریت ساخت ربات
+        elif state:
+            if callback_data.startswith("tpl_"):
+                state["template_key"] = callback_data
+                state["stage"] = "collecting_details"
+                state["data"] = {}
+                tpl = TEMPLATES[callback_data]
+                question = "لطفاً ایده‌ی ربات خود را بنویسید." if callback_data == "tpl_custom" else "اسم برند/موضوع و یک ویژگی خاص را بنویس."
+                await send_telegram_message(
+                    chat_id,
+                    f"🛠️ *مرحله‌ی شخصی‌سازی*\n\nقالب: {tpl['name']}\n\n{question}\n\n🔙 بازگشت: /back",
+                    parse_mode="Markdown"
+                )
+            
+            elif callback_data == "logo_user":
+                state["logo_choice"] = "user_provided"
+                state["stage"] = "waiting_for_logo_photo"
+                await send_telegram_message(chat_id, "📷 لطفاً عکس لوگو را ارسال کنید.")
+            
+            elif callback_data == "logo_ai":
+                state["logo_choice"] = "ai_generated"
+                state["stage"] = "preview"
+                await show_preview(chat_id, state)
+            
+            elif callback_data == "confirm_build":
+                state["stage"] = "generating"
+                await send_telegram_message(chat_id, "⚙️ در حال تولید ساختار ربات توسط هوش مصنوعی... ⏳")
+                await generate_and_build_bot(chat_id, "کاربر", db, state)
+            
+            elif callback_data == "cancel_build":
+                if chat_id in pending_bot_creation:
+                    del pending_bot_creation[chat_id]
+                await send_telegram_message(chat_id, "❌ لغو شد.")
+            
+            elif callback_data == "go_back":
+                state["stage"] = "choosing_template"
+                keyboard = create_inline_keyboard([
+                    [(TEMPLATES["tpl_shop"]["name"], "tpl_shop"), (TEMPLATES["tpl_quiz"]["name"], "tpl_quiz")],
+                    [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
+                    [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
+                ])
+                await send_telegram_message(
+                    chat_id,
+                    "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:",
+                    reply_markup=keyboard
+                )
         
         elif callback_data.startswith("teach_"):
             bot_id = int(callback_data.split("_")[1])
@@ -377,6 +553,10 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         await teach_bot(chat_id, db)
         return True
     
+    elif text == "/apistore":
+        await show_api_store(chat_id)
+        return True
+    
     return False
 
 
@@ -428,9 +608,18 @@ async def telegram_webhook(request: Request):
                 return {"ok": True}
             db.close()
         
+        keyboard = create_inline_keyboard([
+            [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
+            [("🤖 ربات‌های من", "cmd_mybots"), ("🎓 آموزش ربات", "cmd_teachbot")]
+        ])
         await send_telegram_message(
             chat_id,
-            f"👋 سلام {user_name}!\n\nبرای ساخت ربات: /makebot\nبرای آموزش ربات‌ها: /teach_bot\nبرای لیست ربات‌ها: /mybots"
+            f"👋 سلام {user_name}!\n\n"
+            f"🏭 /makebot - ساخت ربات\n"
+            f"🛒 /apistore - فروشگاه API\n"
+            f"🤖 /mybots - ربات‌های من\n"
+            f"🎓 /teach_bot - آموزش ربات",
+            reply_markup=keyboard
         )
         
     except Exception as e:
