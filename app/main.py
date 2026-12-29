@@ -33,40 +33,11 @@ app.include_router(child_bots.router, prefix="/api/v1/child", tags=["ربات‌
 app.include_router(api_marketplace.router, prefix="/api/v1", tags=["API Marketplace"])
 
 
-@app.on_event("startup")
-async def startup_event():
-    """شروع scheduler در هنگام راه‌اندازی سرور"""
-    asyncio.create_task(start_scheduler())
-
-
-@app.get("/setup-db")
-async def setup_database():
-    """فقط یک بار صدا بزن تا جدول‌ها ساخته شوند"""
-    Base.metadata.create_all(bind=engine)
-    return {"message": "جدول‌ها با موفقیت ساخته شدند ✅"}
-
-
-@app.get("/reset-generated-bots")
-async def reset_generated_bots_table():
-    """حذف و بازسازی جدول generated_bots برای رفع خطای ستون‌های جدید"""
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("DROP TABLE IF EXISTS generated_bots CASCADE"))
-            conn.commit()
-        
-        Base.metadata.create_all(bind=engine)
-        
-        return {"message": "جدول generated_bots با موفقیت حذف و دوباره ساخته شد ✅"}
-    except Exception as e:
-        return {"error": str(e)}
-
-
 # ==========================================
-# 🌱 Seed API Marketplace (30 API برتر)
+# 🌱 تابع Seed (برای استفاده در startup و endpoint)
 # ==========================================
-@app.get("/seed-apis")
-async def seed_apis():
-    """پر کردن دیتابیس با ۳۰ API برتر - فقط یک بار اجرا شود"""
+def seed_apis_data():
+    """پر کردن دیتابیس با ۳۰ API برتر"""
     from .models import APIMarketplace
     
     apis_data = [
@@ -106,19 +77,63 @@ async def seed_apis():
     try:
         existing = db.query(APIMarketplace).count()
         if existing > 0:
-            return {"message": f"Database already has {existing} APIs", "status": "skipped"}
+            return f"Database already has {existing} APIs"
         
         for api_data in apis_data:
             api = APIMarketplace(**api_data)
             db.add(api)
         
         db.commit()
-        return {"message": f"✅ Successfully added {len(apis_data)} APIs!", "status": "success"}
+        return f"✅ Successfully added {len(apis_data)} APIs!"
     except Exception as e:
         db.rollback()
-        return {"error": str(e), "status": "failed"}
+        return f"❌ Error: {str(e)}"
     finally:
         db.close()
+
+
+@app.on_event("startup")
+async def startup_event():
+    """شروع scheduler و seed خودکار در هنگام راه‌اندازی سرور"""
+    # اجرای خودکار seed برای پر کردن دیتابیس
+    try:
+        Base.metadata.create_all(bind=engine)
+        result = seed_apis_data()
+        print(f"🌱 Auto-seed result: {result}")
+    except Exception as e:
+        print(f"❌ Auto-seed error: {e}")
+    
+    # شروع scheduler
+    asyncio.create_task(start_scheduler())
+
+
+@app.get("/setup-db")
+async def setup_database():
+    """فقط یک بار صدا بزن تا جدول‌ها ساخته شوند"""
+    Base.metadata.create_all(bind=engine)
+    return {"message": "جدول‌ها با موفقیت ساخته شدند ✅"}
+
+
+@app.get("/reset-generated-bots")
+async def reset_generated_bots_table():
+    """حذف و بازسازی جدول generated_bots برای رفع خطای ستون‌های جدید"""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS generated_bots CASCADE"))
+            conn.commit()
+        
+        Base.metadata.create_all(bind=engine)
+        
+        return {"message": "جدول generated_bots با موفقیت حذف و دوباره ساخته شد ✅"}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.get("/seed-apis")
+async def seed_apis():
+    """پر کردن دستی دیتابیس با ۳۰ API برتر"""
+    result = seed_apis_data()
+    return {"message": result, "status": "success"}
 
 
 @app.get("/")
