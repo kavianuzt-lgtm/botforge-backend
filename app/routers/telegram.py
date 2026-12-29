@@ -1,4 +1,6 @@
 import os
+import random
+import string
 import httpx
 import json
 import asyncio
@@ -19,6 +21,9 @@ BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL_NAME = "qwen/qwen3.8-27b"
 
+# 👇 نام کاربری ربات شما
+BOT_USERNAME = "botforge_001_bot"
+
 print(f"🔑 BOT_TOKEN loaded: {BOT_TOKEN[:10]}...{BOT_TOKEN[-5:]}" if BOT_TOKEN else "❌ BOT_TOKEN NOT SET")
 
 TEMPLATES = {
@@ -32,6 +37,9 @@ TEMPLATES = {
 pending_bot_creation = {}
 
 
+# ==========================================
+# 🔧 توابع پایه
+# ==========================================
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
     payload = {"chat_id": chat_id, "text": text}
     if parse_mode:
@@ -65,14 +73,36 @@ def create_inline_keyboard(buttons: list) -> dict:
     return keyboard
 
 
+def generate_referral_code() -> str:
+    """ساخت کد ارجاع یکتا ۶ کاراکتری"""
+    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+
+
+def get_main_menu_keyboard():
+    """کیبورد اصلی منو"""
+    return create_inline_keyboard([
+        [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
+        [("💰 کیف پول", "cmd_wallet"), ("🎯 دعوت دوستان", "cmd_invite")],
+        [("🤖 ربات‌های من", "cmd_mybots"), ("🎓 آموزش ربات", "cmd_teachbot")]
+    ])
+
+
 # ==========================================
-# 💰 توابع کیف پول (Wallet)
+# 💰 توابع کیف پول + سیستم ارجاع
 # ==========================================
 def get_or_create_wallet(db, user_chat_id: str) -> Wallet:
-    """گرفتن کیف پول کاربر یا ساخت کیف پول جدید"""
+    """گرفتن کیف پول کاربر یا ساخت کیف پول جدید با کد ارجاع"""
     wallet = db.query(Wallet).filter(Wallet.user_chat_id == user_chat_id).first()
     if not wallet:
-        wallet = Wallet(user_chat_id=user_chat_id, balance_usd=0.0)
+        ref_code = generate_referral_code()
+        while db.query(Wallet).filter(Wallet.referral_code == ref_code).first():
+            ref_code = generate_referral_code()
+        
+        wallet = Wallet(
+            user_chat_id=user_chat_id, 
+            balance_usd=0.0,
+            referral_code=ref_code
+        )
         db.add(wallet)
         db.commit()
         db.refresh(wallet)
@@ -89,11 +119,15 @@ async def show_wallet_menu(chat_id: str):
         text += f"💵 موجودی فعلی: *${wallet.balance_usd:.2f}*\n"
         text += f"📥 کل شارژ شده: ${wallet.total_charged:.2f}\n"
         text += f"📤 کل خرج شده: ${wallet.total_spent:.2f}\n\n"
+        text += f"🎯 کد ارجاع شما: `{wallet.referral_code}`\n"
+        text += f"👥 دعوت‌های موفق: {wallet.total_referrals}\n"
+        text += f"💵 درآمد از ارجاع: ${wallet.total_referral_earnings:.2f}\n\n"
         text += "━━━━━━━━━━━━━━━━━━\n"
         text += "👇 یک گزینه را انتخاب کن:"
         
         keyboard = create_inline_keyboard([
             [("💳 شارژ کیف پول", "wallet_charge_menu")],
+            [("🎯 دعوت دوستان و کسب درآمد", "cmd_invite")],
             [("📜 تاریخچه تراکنش‌ها", "wallet_history")],
             [("🛒 خرید API با کیف پول", "cmd_apistore")],
             [("🔙 بازگشت به منو", "back_to_main")]
@@ -131,35 +165,32 @@ async def gift_wallet(chat_id: str, amount: float):
     try:
         wallet = get_or_create_wallet(db, chat_id)
         
-        # بررسی اینکه قبلاً هدیه نگرفته باشد
         existing_gift = db.query(WalletTransaction).filter(
-            WalletTransaction.user_chat_id == user_chat_id,
+            WalletTransaction.user_chat_id == chat_id,
             WalletTransaction.type == "gift"
         ).first()
         
         if existing_gift:
             await send_telegram_message(
                 chat_id,
-                "⚠️ شما قبلاً هدیه‌ی رایگان خود را دریافت کرده‌اید!\n\n"
-                "برای شارژ بیشتر، منتظر سیستم پرداخت کریپتویی باشید. 💎",
+                "⚠️ شما قبلاً هدیه‌ی تستی خود را دریافت کرده‌اید!\n\n"
+                "💡 با /invite دوستان خود را دعوت کن و برای هر کدام $5 جایزه بگیر!",
                 parse_mode="Markdown"
             )
             return
         
-        # ثبت تراکنش
         new_balance = wallet.balance_usd + amount
         transaction = WalletTransaction(
             user_chat_id=chat_id,
             type="gift",
             amount=amount,
             balance_after=new_balance,
-            description="هدیه ثبت‌نام (یک بار مصرف)",
+            description="🎁 هدیه تستی (یک بار مصرف)",
             payment_gateway="free",
             status="completed"
         )
         db.add(transaction)
         
-        # به‌روزرسانی کیف پول
         wallet.balance_usd = new_balance
         wallet.total_charged += amount
         db.commit()
@@ -169,8 +200,7 @@ async def gift_wallet(chat_id: str, amount: float):
             f"🎉 *هدیه دریافت شد!*\n━━━━━━━━━━━━━━━━━━\n\n"
             f"🎁 مبلغ: *${amount:.2f}*\n"
             f"💵 موجودی جدید: *${new_balance:.2f}*\n\n"
-            f"━━━━━━━━━━━━━━━━━━\n"
-            f"✅ حالا می‌توانی از فروشگاه API خرید کنی! 🛒",
+            f"💡 با /invite دوستان را دعوت کن و بیشتر جایزه بگیر!",
             parse_mode="Markdown"
         )
     except Exception as e:
@@ -199,6 +229,8 @@ async def show_transaction_history(chat_id: str):
         type_emojis = {
             "charge": "📥",
             "gift": "🎁",
+            "welcome": "🎉",
+            "referral": "🎯",
             "purchase": "📤",
             "refund": "↩️"
         }
@@ -217,6 +249,118 @@ async def show_transaction_history(chat_id: str):
 
 
 # ==========================================
+# 🎯 سیستم ارجاع دوستان (Referral)
+# ==========================================
+async def show_invite_menu(chat_id: str):
+    """نمایش منوی دعوت دوستان"""
+    db = SessionLocal()
+    try:
+        wallet = get_or_create_wallet(db, chat_id)
+        
+        invite_link = f"https://t.me/{BOT_USERNAME}?start=ref_{wallet.referral_code}"
+        
+        text = "🎯 *دعوت دوستان و کسب درآمد!*\n━━━━━━━━━━━━━━━━━━\n\n"
+        text += "🔗 *لینک اختصاصی شما:*\n"
+        text += f"`{invite_link}`\n\n"
+        text += "━━━━━━━━━━━━━━━━━━\n\n"
+        text += "💎 *چطور کار می‌کند؟*\n"
+        text += "۱. لینک را برای دوستانت بفرست 📤\n"
+        text += "۲. آن‌ها با لینک تو وارد ربات می‌شوند 🚪\n"
+        text += "۳. آن‌ها $15 هدیه می‌گیرند (به جای $10) 🎁\n"
+        text += "۴. تو هم $5 جایزه می‌گیری! 💰\n\n"
+        text += "━━━━━━━━━━━━━━━━━━\n\n"
+        text += f"📊 *آمار شما:*\n"
+        text += f"👥 تعداد دعوت‌های موفق: {wallet.total_referrals}\n"
+        text += f"💵 درآمد از ارجاع: ${wallet.total_referral_earnings:.2f}\n\n"
+        text += "🏆 هرچه بیشتر دعوت کنی، بیشتر درآمد داری!"
+        
+        keyboard = create_inline_keyboard([
+            [("💰 کیف پول من", "cmd_wallet")],
+            [("🔙 بازگشت به منو", "back_to_main")]
+        ])
+        
+        await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+    finally:
+        db.close()
+
+
+async def process_referral(chat_id: str, ref_code: str) -> float:
+    """پردازش کد ارجاع وقتی کاربر جدید با لینک وارد می‌شود"""
+    db = SessionLocal()
+    try:
+        referrer = db.query(Wallet).filter(Wallet.referral_code == ref_code).first()
+        
+        if not referrer:
+            return 0
+        
+        if referrer.user_chat_id == chat_id:
+            return 0
+        
+        wallet = get_or_create_wallet(db, chat_id)
+        
+        if wallet.referred_by:
+            return 0
+        
+        welcome_amount = 15.0
+        new_balance = wallet.balance_usd + welcome_amount
+        
+        transaction = WalletTransaction(
+            user_chat_id=chat_id,
+            type="welcome",
+            amount=welcome_amount,
+            balance_after=new_balance,
+            description=f"🎁 هدیه خوش‌آمدگویی ویژه (ارجاع توسط {ref_code})",
+            payment_gateway="free",
+            status="completed"
+        )
+        db.add(transaction)
+        
+        wallet.balance_usd = new_balance
+        wallet.total_charged += welcome_amount
+        wallet.referred_by = ref_code
+        
+        referrer_new_balance = referrer.balance_usd + 5.0
+        referrer_transaction = WalletTransaction(
+            user_chat_id=referrer.user_chat_id,
+            type="referral",
+            amount=5.0,
+            balance_after=referrer_new_balance,
+            description="💰 جایزه ارجاع کاربر جدید",
+            payment_gateway="free",
+            status="completed"
+        )
+        db.add(referrer_transaction)
+        
+        referrer.balance_usd = referrer_new_balance
+        referrer.total_charged += 5.0
+        referrer.total_referrals += 1
+        referrer.total_referral_earnings += 5.0
+        
+        db.commit()
+        
+        try:
+            await send_telegram_message(
+                referrer.user_chat_id,
+                f"🎉 *تبریک!*\n━━━━━━━━━━━━━━━━━━\n\n"
+                f"👥 یک دوست با لینک تو وارد ربات شد!\n"
+                f"💰 $5 به کیف پولت اضافه شد!\n\n"
+                f"💵 موجودی جدید: *${referrer_new_balance:.2f}*\n"
+                f"👥 کل دعوت‌های موفق: {referrer.total_referrals}",
+                parse_mode="Markdown"
+            )
+        except Exception:
+            pass
+        
+        return welcome_amount
+    except Exception as e:
+        db.rollback()
+        print(f"❌ Referral error: {e}")
+        return 0
+    finally:
+        db.close()
+
+
+# ==========================================
 # 🛒 فروشگاه API (API Store)
 # ==========================================
 async def show_api_store(chat_id: str):
@@ -228,7 +372,6 @@ async def show_api_store(chat_id: str):
             await send_telegram_message(chat_id, "⚠️ فروشگاه در حال به‌روزرسانی است!")
             return
         
-        # نمایش موجودی کیف پول در بالای فروشگاه
         wallet = get_or_create_wallet(db, chat_id)
         
         categories = {
@@ -311,7 +454,6 @@ async def buy_api(chat_id: str, api_id: int):
         
         wallet = get_or_create_wallet(db, chat_id)
         
-        # بررسی اشتراک فعلی
         existing = db.query(UserAPISubscription).filter(
             UserAPISubscription.user_chat_id == chat_id,
             UserAPISubscription.api_id == api_id,
@@ -321,13 +463,12 @@ async def buy_api(chat_id: str, api_id: int):
         if existing:
             await send_telegram_message(
                 chat_id,
-                f"✅ شما قبلاً اشتراک *{api.name}* را دارید!\n\n"
+                f"✅ شما قبلاً اشتراک *{api.name}* را دارید!\n"
                 f"📅 تاریخ انقضا: {existing.expires_at.strftime('%Y-%m-%d') if existing.expires_at else '—'}",
                 parse_mode="Markdown"
             )
             return
         
-        # 🚦 بررسی موجودی کیف پول
         if wallet.balance_usd < api.price_monthly:
             shortage = api.price_monthly - wallet.balance_usd
             await send_telegram_message(
@@ -345,7 +486,6 @@ async def buy_api(chat_id: str, api_id: int):
             )
             return
         
-        # ✅ کسر از کیف پول
         new_balance = wallet.balance_usd - api.price_monthly
         transaction = WalletTransaction(
             user_chat_id=chat_id,
@@ -361,7 +501,6 @@ async def buy_api(chat_id: str, api_id: int):
         wallet.balance_usd = new_balance
         wallet.total_spent += api.price_monthly
         
-        # ایجاد اشتراک
         new_sub = UserAPISubscription(
             user_chat_id=chat_id,
             api_id=api_id,
@@ -370,7 +509,6 @@ async def buy_api(chat_id: str, api_id: int):
         )
         db.add(new_sub)
         
-        # ثبت سفارش
         order = Order(
             user_chat_id=chat_id,
             order_type="api_subscription",
@@ -759,9 +897,12 @@ async def handle_callback(request: Request):
         elif callback_data == "cmd_teachbot":
             await teach_bot(chat_id, db)
         
-        # 💰 کیف پول (Wallet)
+        # 💰 کیف پول
         elif callback_data == "cmd_wallet":
             await show_wallet_menu(chat_id)
+        
+        elif callback_data == "cmd_invite":
+            await show_invite_menu(chat_id)
         
         elif callback_data == "wallet_charge_menu":
             await show_charge_menu(chat_id)
@@ -781,12 +922,7 @@ async def handle_callback(request: Request):
             )
         
         elif callback_data == "back_to_main":
-            keyboard = create_inline_keyboard([
-                [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
-                [("💰 کیف پول", "cmd_wallet"), ("🤖 ربات‌های من", "cmd_mybots")],
-                [("🎓 آموزش ربات", "cmd_teachbot")]
-            ])
-            await send_telegram_message(chat_id, "🏠 منوی اصلی:", reply_markup=keyboard)
+            await send_telegram_message(chat_id, "🏠 منوی اصلی:", reply_markup=get_main_menu_keyboard())
         
         # 🛒 فروشگاه API
         elif callback_data.startswith("store_cat_"):
@@ -857,11 +993,7 @@ async def handle_callback(request: Request):
                 [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
                 [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
             ])
-            await send_telegram_message(
-                chat_id,
-                "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:",
-                reply_markup=keyboard
-            )
+            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید. یک قالب انتخاب کنید:", reply_markup=keyboard)
         
         elif callback_data.startswith("teach_"):
             bot_id = int(callback_data.split("_")[1])
@@ -879,6 +1011,30 @@ async def handle_callback(request: Request):
 # 🎯 مدیریت دستورات متنی
 # ==========================================
 async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
+    # 🎯 پردازش لینک ارجاع در /start
+    if text.startswith("/start ref_"):
+        ref_code = text.split("ref_")[1].strip()
+        gift = await process_referral(chat_id, ref_code)
+        
+        if gift > 0:
+            await send_telegram_message(
+                chat_id,
+                f"🎉 *خوش آمدی {user_name}!*\n━━━━━━━━━━━━━━━━━━\n\n"
+                f"🎁 دوستت تو را دعوت کرده و *${gift}* هدیه گرفتی!\n"
+                f"(به جای $10 معمولی، $15 گرفتی! 🌟)\n\n"
+                f"👇 حالا چه کار می‌خواهی بکنی؟",
+                parse_mode="Markdown",
+                reply_markup=get_main_menu_keyboard()
+            )
+        else:
+            await send_telegram_message(
+                chat_id,
+                f"👋 سلام {user_name}!\n\n⚠️ کد ارجاع نامعتبر بود، ولی خوش آمدی!",
+                parse_mode="Markdown",
+                reply_markup=get_main_menu_keyboard()
+            )
+        return True
+    
     if text == "/cancel" and chat_id in pending_bot_creation:
         del pending_bot_creation[chat_id]
         await send_telegram_message(chat_id, "❌ لغو شد.")
@@ -937,6 +1093,10 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         await show_wallet_menu(chat_id)
         return True
     
+    elif text == "/invite":
+        await show_invite_menu(chat_id)
+        return True
+    
     return False
 
 
@@ -987,20 +1147,16 @@ async def telegram_webhook(request: Request):
                 return {"ok": True}
             db.close()
         
-        # منوی اصلی با دکمه‌ی کیف پول جدید
-        keyboard = create_inline_keyboard([
-            [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
-            [("💰 کیف پول", "cmd_wallet"), ("🤖 ربات‌های من", "cmd_mybots")],
-            [("🎓 آموزش ربات", "cmd_teachbot")]
-        ])
+        # منوی اصلی با دکمه دعوت دوستان
+        keyboard = get_main_menu_keyboard()
         await send_telegram_message(
             chat_id,
             f"👋 سلام {user_name}!\n\n"
             f"🏭 /makebot - ساخت ربات\n"
             f"🛒 /apistore - فروشگاه API\n"
             f"💰 /wallet - کیف پول\n"
-            f"🤖 /mybots - ربات‌های من\n"
-            f"🎓 /teach_bot - آموزش ربات",
+            f"🎯 /invite - دعوت دوستان و کسب درآمد\n"
+            f"🤖 /mybots - ربات‌های من",
             reply_markup=keyboard
         )
         
