@@ -80,11 +80,12 @@ class GeneratedBot(Base):
     bot_name = Column(String)
     description = Column(Text)
     
-    # 🔑 توکن و اتصال تلگرام
-    bot_token = Column(String, nullable=True)
+    # 🔑 توکن و اتصال تلگرام (رمزنگاری‌شده با الگوریتم هیبریدی)
+    bot_token = Column(Text, nullable=True)  # 👈 تغییر از String به Text
     bot_username = Column(String, nullable=True)
     webhook_url = Column(String, nullable=True)
     is_connected = Column(Boolean, default=False)
+    is_quantum_encrypted = Column(Boolean, default=False)  # 👈 فیلد جدید!
     
     # مغز ربات (تولید شده توسط هوش مصنوعی)
     ai_prompt = Column(Text)
@@ -181,9 +182,9 @@ class Wallet(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_chat_id = Column(String(100), nullable=False, unique=True, index=True)
-    balance_usd = Column(Float, default=0.0)       # موجودی فعلی
-    total_charged = Column(Float, default=0.0)     # کل شارژ شده
-    total_spent = Column(Float, default=0.0)       # کل خرج شده
+    balance_usd = Column(Float, default=0.0)
+    total_charged = Column(Float, default=0.0)
+    total_spent = Column(Float, default=0.0)
     
     # 🎯 سیستم ارجاع
     referral_code = Column(String(20), unique=True, nullable=True)
@@ -201,11 +202,11 @@ class WalletTransaction(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_chat_id = Column(String(100), nullable=False, index=True)
-    type = Column(String(20), nullable=False)      # charge / purchase / gift / welcome / referral / refund
+    type = Column(String(20), nullable=False)
     amount = Column(Float, nullable=False)
     balance_after = Column(Float, nullable=False)
     description = Column(Text, nullable=True)
-    payment_gateway = Column(String(50), nullable=True)  # nowpayments / crypto_manual / free
+    payment_gateway = Column(String(50), nullable=True)
     payment_ref = Column(String(100), nullable=True)
     status = Column(String(20), default="completed")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -230,7 +231,7 @@ class Order(Base):
 
 
 # ==========================================
-# 💎 سیستم پرداخت کریپتو (جدید!)
+# 💎 سیستم پرداخت کریپتو
 # ==========================================
 
 class CryptoDepositRequest(Base):
@@ -239,13 +240,13 @@ class CryptoDepositRequest(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_chat_id = Column(String(100), nullable=False, index=True)
-    amount_usd = Column(Float, nullable=False)           # مبلغ درخواستی به دلار
-    crypto_currency = Column(String(20), default="USDT_TRC20")  # نوع ارز
-    wallet_address = Column(String(200), nullable=False)  # آدرس کیف پول مقصد
-    expected_amount = Column(Float, nullable=False)      # مبلغ مورد انتظار به کریپتو
-    transaction_id = Column(String(200), nullable=True)  # TXID که کاربر ارسال می‌کند
-    status = Column(String(20), default="pending")       # pending / submitted / approved / rejected
+    amount_usd = Column(Float, nullable=False)
+    crypto_currency = Column(String(20), default="USDT_TRC20")
+    wallet_address = Column(String(200), nullable=False)
+    expected_amount = Column(Float, nullable=False)
+    transaction_id = Column(String(200), nullable=True)
+    status = Column(String(20), default="pending")
     submitted_at = Column(DateTime(timezone=True), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
-    approved_by = Column(String(100), nullable=True)     # chat_id ادمین تأییدکننده
+    approved_by = Column(String(100), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
