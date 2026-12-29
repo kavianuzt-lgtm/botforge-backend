@@ -4,7 +4,7 @@ from sqlalchemy import text
 import asyncio
 from .config import settings
 from .routers import auth, bots, payments, telegram, child_bots, api_marketplace
-from .database import Base, engine
+from .database import Base, engine, SessionLocal
 from . import models
 from .scheduler import start_scheduler
 
@@ -59,6 +59,66 @@ async def reset_generated_bots_table():
         return {"message": "جدول generated_bots با موفقیت حذف و دوباره ساخته شد ✅"}
     except Exception as e:
         return {"error": str(e)}
+
+
+# ==========================================
+# 🌱 Seed API Marketplace (30 API برتر)
+# ==========================================
+@app.get("/seed-apis")
+async def seed_apis():
+    """پر کردن دیتابیس با ۳۰ API برتر - فقط یک بار اجرا شود"""
+    from .models import APIMarketplace
+    
+    apis_data = [
+        {"name": "GPT-4o", "category": "AI", "provider": "OpenAI", "description": "چت هوشمند پیشرفته", "price_monthly": 15.0, "icon": "🧠", "fair_use_limit": 1000},
+        {"name": "GPT-4o-mini", "category": "AI", "provider": "OpenAI", "description": "چت هوشمند ارزان", "price_monthly": 8.0, "icon": "🤖", "fair_use_limit": 2000},
+        {"name": "DALL-E 3", "category": "AI", "provider": "OpenAI", "description": "تولید تصویر", "price_monthly": 18.0, "icon": "🎨", "fair_use_limit": 500},
+        {"name": "Whisper", "category": "AI", "provider": "OpenAI", "description": "صدا به متن", "price_monthly": 12.0, "icon": "🎙️", "fair_use_limit": 1000},
+        {"name": "Claude 3.5 Sonnet", "category": "AI", "provider": "Anthropic", "description": "چت پیشرفته", "price_monthly": 15.0, "icon": "🧠", "fair_use_limit": 1000},
+        {"name": "Gemini 1.5 Pro", "category": "AI", "provider": "Google", "description": "چت چندوجهی", "price_monthly": 15.0, "icon": "🔮", "fair_use_limit": 1000},
+        {"name": "Midjourney API", "category": "AI", "provider": "Midjourney", "description": "تصویر هنری", "price_monthly": 20.0, "icon": "🖌️", "fair_use_limit": 300},
+        {"name": "ElevenLabs TTS", "category": "AI", "provider": "ElevenLabs", "description": "صدای طبیعی", "price_monthly": 15.0, "icon": "🔊", "fair_use_limit": 500},
+        {"name": "Stripe", "category": "Finance", "provider": "Stripe", "description": "پرداخت جهانی", "price_monthly": 20.0, "icon": "💳", "fair_use_limit": 500},
+        {"name": "CoinGecko", "category": "Finance", "provider": "CoinGecko", "description": "قیمت کریپتو", "price_monthly": 5.0, "icon": "📊", "fair_use_limit": 5000},
+        {"name": "ExchangeRate API", "category": "Finance", "provider": "ExchangeRate", "description": "نرخ ارز", "price_monthly": 3.0, "icon": "💱", "fair_use_limit": 10000},
+        {"name": "Alpha Vantage", "category": "Finance", "provider": "Alpha Vantage", "description": "سهام", "price_monthly": 10.0, "icon": "📈", "fair_use_limit": 2000},
+        {"name": "Twitter/X API", "category": "Social", "provider": "X", "description": "توییت و جستجو", "price_monthly": 10.0, "icon": "🐦", "fair_use_limit": 2000},
+        {"name": "Instagram Graph", "category": "Social", "provider": "Meta", "description": "پست و استوری", "price_monthly": 10.0, "icon": "📷", "fair_use_limit": 2000},
+        {"name": "Telegram Bot API", "category": "Social", "provider": "Telegram", "description": "پیام ربات", "price_monthly": 2.0, "icon": "✈️", "fair_use_limit": 10000},
+        {"name": "WhatsApp Business", "category": "Social", "provider": "Meta", "description": "پیام واتساپ", "price_monthly": 10.0, "icon": "📱", "fair_use_limit": 2000},
+        {"name": "SendGrid", "category": "Social", "provider": "SendGrid", "description": "ارسال ایمیل", "price_monthly": 8.0, "icon": "📧", "fair_use_limit": 3000},
+        {"name": "Google Maps", "category": "Data", "provider": "Google", "description": "نقشه و مکان", "price_monthly": 8.0, "icon": "🗺️", "fair_use_limit": 3000},
+        {"name": "OpenWeatherMap", "category": "Data", "provider": "OpenWeather", "description": "آب و هوا", "price_monthly": 2.0, "icon": "🌤️", "fair_use_limit": 10000},
+        {"name": "NewsAPI", "category": "Data", "provider": "NewsAPI", "description": "اخبار جهانی", "price_monthly": 3.0, "icon": "📰", "fair_use_limit": 8000},
+        {"name": "Wikipedia API", "category": "Data", "provider": "Wiki", "description": "دانشنامه", "price_monthly": 2.0, "icon": "📚", "fair_use_limit": 10000},
+        {"name": "NASA API", "category": "Data", "provider": "NASA", "description": "فضا و ستاره", "price_monthly": 3.0, "icon": "🚀", "fair_use_limit": 8000},
+        {"name": "IMDb API", "category": "Data", "provider": "IMDb", "description": "فیلم و سریال", "price_monthly": 5.0, "icon": "🎬", "fair_use_limit": 5000},
+        {"name": "GitHub API", "category": "Dev", "provider": "GitHub", "description": "مدیریت کد", "price_monthly": 5.0, "icon": "💻", "fair_use_limit": 5000},
+        {"name": "Cloudinary", "category": "Dev", "provider": "Cloudinary", "description": "مدیریت تصویر", "price_monthly": 8.0, "icon": "🖼️", "fair_use_limit": 3000},
+        {"name": "PDF.co", "category": "Dev", "provider": "PDF.co", "description": "ساخت PDF", "price_monthly": 10.0, "icon": "📄", "fair_use_limit": 2000},
+        {"name": "QR Code API", "category": "Dev", "provider": "QR Code", "description": "ساخت QR", "price_monthly": 2.0, "icon": "📱", "fair_use_limit": 10000},
+        {"name": "Translation API", "category": "Dev", "provider": "Google", "description": "ترجمه", "price_monthly": 8.0, "icon": "🌐", "fair_use_limit": 3000},
+        {"name": "Notion API", "category": "Business", "provider": "Notion", "description": "مدیریت پروژه", "price_monthly": 8.0, "icon": "📝", "fair_use_limit": 3000},
+        {"name": "Google Sheets", "category": "Business", "provider": "Google", "description": "دیتابیس ساده", "price_monthly": 5.0, "icon": "📊", "fair_use_limit": 5000},
+    ]
+    
+    db = SessionLocal()
+    try:
+        existing = db.query(APIMarketplace).count()
+        if existing > 0:
+            return {"message": f"Database already has {existing} APIs", "status": "skipped"}
+        
+        for api_data in apis_data:
+            api = APIMarketplace(**api_data)
+            db.add(api)
+        
+        db.commit()
+        return {"message": f"✅ Successfully added {len(apis_data)} APIs!", "status": "success"}
+    except Exception as e:
+        db.rollback()
+        return {"error": str(e), "status": "failed"}
+    finally:
+        db.close()
 
 
 @app.get("/")
