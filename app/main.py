@@ -95,7 +95,6 @@ def seed_apis_data():
 @app.on_event("startup")
 async def startup_event():
     """شروع scheduler و seed خودکار در هنگام راه‌اندازی سرور"""
-    # اجرای خودکار seed برای پر کردن دیتابیس
     try:
         Base.metadata.create_all(bind=engine)
         result = seed_apis_data()
@@ -103,7 +102,6 @@ async def startup_event():
     except Exception as e:
         print(f"❌ Auto-seed error: {e}")
     
-    # شروع scheduler
     asyncio.create_task(start_scheduler())
 
 
@@ -125,6 +123,23 @@ async def reset_generated_bots_table():
         Base.metadata.create_all(bind=engine)
         
         return {"message": "جدول generated_bots با موفقیت حذف و دوباره ساخته شد ✅"}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@app.get("/reset-wallets")
+async def reset_wallets_table():
+    """حذف و بازسازی جدول‌های کیف پول برای اضافه شدن فیلدهای ارجاع"""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS wallet_transactions CASCADE"))
+            conn.execute(text("DROP TABLE IF EXISTS orders CASCADE"))
+            conn.execute(text("DROP TABLE IF EXISTS wallets CASCADE"))
+            conn.commit()
+        
+        Base.metadata.create_all(bind=engine)
+        
+        return {"message": "جدول‌های کیف پول با موفقیت بازسازی شدند ✅"}
     except Exception as e:
         return {"error": str(e)}
 
