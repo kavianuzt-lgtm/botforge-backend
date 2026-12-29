@@ -5,7 +5,11 @@ import asyncio
 from fastapi import APIRouter, Request
 from datetime import datetime, timedelta
 from ..database import SessionLocal
-from ..models import ChatMessage, Subscription, GeneratedBot, APIMarketplace, UserAPISubscription
+from ..models import (
+    ChatMessage, Subscription, GeneratedBot, 
+    APIMarketplace, UserAPISubscription,
+    Wallet, WalletTransaction, Order
+)
 
 router = APIRouter()
 
@@ -17,7 +21,6 @@ MODEL_NAME = "qwen/qwen3.8-27b"
 
 print(f"🔑 BOT_TOKEN loaded: {BOT_TOKEN[:10]}...{BOT_TOKEN[-5:]}" if BOT_TOKEN else "❌ BOT_TOKEN NOT SET")
 
-# 🪄 تعریف قالب‌های آماده‌ی هوشمند
 TEMPLATES = {
     "tpl_shop": {"type": "shop", "name": "🛍️ فروشگاه آنلاین", "prompt_hint": "یک ربات فروشگاهی حرفه‌ای که محصولات را معرفی می‌کند و سفارش می‌گیرد."},
     "tpl_quiz": {"type": "game", "name": "🎮 بازی کوییز", "prompt_hint": "یک ربات بازی تعاملی با سوالات چندگزینه‌ای و امتیازدهی."},
@@ -30,7 +33,6 @@ pending_bot_creation = {}
 
 
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
-    print(f"📤 Sending to {chat_id}: {text[:30]}...")
     payload = {"chat_id": chat_id, "text": text}
     if parse_mode:
         payload["parse_mode"] = parse_mode
@@ -64,10 +66,160 @@ def create_inline_keyboard(buttons: list) -> dict:
 
 
 # ==========================================
+# 💰 توابع کیف پول (Wallet)
+# ==========================================
+def get_or_create_wallet(db, user_chat_id: str) -> Wallet:
+    """گرفتن کیف پول کاربر یا ساخت کیف پول جدید"""
+    wallet = db.query(Wallet).filter(Wallet.user_chat_id == user_chat_id).first()
+    if not wallet:
+        wallet = Wallet(user_chat_id=user_chat_id, balance_usd=0.0)
+        db.add(wallet)
+        db.commit()
+        db.refresh(wallet)
+    return wallet
+
+
+async def show_wallet_menu(chat_id: str):
+    """نمایش منوی اصلی کیف پول"""
+    db = SessionLocal()
+    try:
+        wallet = get_or_create_wallet(db, chat_id)
+        
+        text = "💰 *کیف پول شما*\n━━━━━━━━━━━━━━━━━━\n\n"
+        text += f"💵 موجودی فعلی: *${wallet.balance_usd:.2f}*\n"
+        text += f"📥 کل شارژ شده: ${wallet.total_charged:.2f}\n"
+        text += f"📤 کل خرج شده: ${wallet.total_spent:.2f}\n\n"
+        text += "━━━━━━━━━━━━━━━━━━\n"
+        text += "👇 یک گزینه را انتخاب کن:"
+        
+        keyboard = create_inline_keyboard([
+            [("💳 شارژ کیف پول", "wallet_charge_menu")],
+            [("📜 تاریخچه تراکنش‌ها", "wallet_history")],
+            [("🛒 خرید API با کیف پول", "cmd_apistore")],
+            [("🔙 بازگشت به منو", "back_to_main")]
+        ])
+        
+        await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+    finally:
+        db.close()
+
+
+async def show_charge_menu(chat_id: str):
+    """نمایش منوی شارژ کیف پول"""
+    text = "💳 *شارژ کیف پول*\n━━━━━━━━━━━━━━━━━━\n\n"
+    text += "مبلغ مورد نظر را انتخاب کن:\n\n"
+    text += "🎁 *هدیه رایگان* (فقط برای تست):\n"
+    text += "یک بار می‌توانی $50 هدیه بگیری! 🎉\n\n"
+    text += "━━━━━━━━━━━━━━━━━━\n"
+    text += "🔒 در آینده: پرداخت با کریپتو (USDT, TON, BTC)\n"
+    
+    keyboard = create_inline_keyboard([
+        [("🎁 دریافت $50 هدیه (تست)", "wallet_gift_50")],
+        [("💎 شارژ $10 (به زودی)", "wallet_charge_10")],
+        [("💎 شارژ $25 (به زودی)", "wallet_charge_25")],
+        [("💎 شارژ $50 (به زودی)", "wallet_charge_50")],
+        [("💎 شارژ $100 (به زودی)", "wallet_charge_100")],
+        [("🔙 بازگشت", "cmd_wallet")]
+    ])
+    
+    await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+
+
+async def gift_wallet(chat_id: str, amount: float):
+    """شارژ رایگان کیف پول (برای تست)"""
+    db = SessionLocal()
+    try:
+        wallet = get_or_create_wallet(db, chat_id)
+        
+        # بررسی اینکه قبلاً هدیه نگرفته باشد
+        existing_gift = db.query(WalletTransaction).filter(
+            WalletTransaction.user_chat_id == user_chat_id,
+            WalletTransaction.type == "gift"
+        ).first()
+        
+        if existing_gift:
+            await send_telegram_message(
+                chat_id,
+                "⚠️ شما قبلاً هدیه‌ی رایگان خود را دریافت کرده‌اید!\n\n"
+                "برای شارژ بیشتر، منتظر سیستم پرداخت کریپتویی باشید. 💎",
+                parse_mode="Markdown"
+            )
+            return
+        
+        # ثبت تراکنش
+        new_balance = wallet.balance_usd + amount
+        transaction = WalletTransaction(
+            user_chat_id=chat_id,
+            type="gift",
+            amount=amount,
+            balance_after=new_balance,
+            description="هدیه ثبت‌نام (یک بار مصرف)",
+            payment_gateway="free",
+            status="completed"
+        )
+        db.add(transaction)
+        
+        # به‌روزرسانی کیف پول
+        wallet.balance_usd = new_balance
+        wallet.total_charged += amount
+        db.commit()
+        
+        await send_telegram_message(
+            chat_id,
+            f"🎉 *هدیه دریافت شد!*\n━━━━━━━━━━━━━━━━━━\n\n"
+            f"🎁 مبلغ: *${amount:.2f}*\n"
+            f"💵 موجودی جدید: *${new_balance:.2f}*\n\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"✅ حالا می‌توانی از فروشگاه API خرید کنی! 🛒",
+            parse_mode="Markdown"
+        )
+    except Exception as e:
+        db.rollback()
+        await send_telegram_message(chat_id, f"⚠️ خطا: {str(e)}")
+    finally:
+        db.close()
+
+
+async def show_transaction_history(chat_id: str):
+    """نمایش تاریخچه تراکنش‌های کیف پول"""
+    db = SessionLocal()
+    try:
+        transactions = db.query(WalletTransaction).filter(
+            WalletTransaction.user_chat_id == chat_id
+        ).order_by(WalletTransaction.created_at.desc()).limit(10).all()
+        
+        if not transactions:
+            text = "📜 *تاریخچه تراکنش‌ها*\n\nهنوز تراکنشی ندارید!"
+            keyboard = create_inline_keyboard([[("🔙 بازگشت", "cmd_wallet")]])
+            await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+            return
+        
+        text = "📜 *۱۰ تراکنش آخر شما*\n━━━━━━━━━━━━━━━━━━\n\n"
+        
+        type_emojis = {
+            "charge": "📥",
+            "gift": "🎁",
+            "purchase": "📤",
+            "refund": "↩️"
+        }
+        
+        for tx in transactions:
+            emoji = type_emojis.get(tx.type, "💰")
+            sign = "+" if tx.amount > 0 else ""
+            text += f"{emoji} *{sign}${tx.amount:.2f}* ({tx.type})\n"
+            text += f"   {tx.description or '—'}\n"
+            text += f"   💵 موجودی بعد: ${tx.balance_after:.2f}\n\n"
+        
+        keyboard = create_inline_keyboard([[("🔙 بازگشت", "cmd_wallet")]])
+        await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
+    finally:
+        db.close()
+
+
+# ==========================================
 # 🛒 فروشگاه API (API Store)
 # ==========================================
 async def show_api_store(chat_id: str):
-    """نمایش فروشگاه API با دسته‌بندی"""
     db = SessionLocal()
     try:
         apis = db.query(APIMarketplace).filter(APIMarketplace.is_active == True).all()
@@ -75,6 +227,9 @@ async def show_api_store(chat_id: str):
         if not apis:
             await send_telegram_message(chat_id, "⚠️ فروشگاه در حال به‌روزرسانی است!")
             return
+        
+        # نمایش موجودی کیف پول در بالای فروشگاه
+        wallet = get_or_create_wallet(db, chat_id)
         
         categories = {
             "AI": "🧠 هوش مصنوعی",
@@ -85,8 +240,8 @@ async def show_api_store(chat_id: str):
             "Business": "🏢 کسب‌وکار"
         }
         
-        store_text = "🛒 *فروشگاه جهانی API*\n\n"
-        store_text += "هر ماه یک قیمت ثابت بپرداز و به رباتت وصل کن! 💎\n"
+        store_text = f"🛒 *فروشگاه جهانی API*\n"
+        store_text += f"💵 موجودی شما: *${wallet.balance_usd:.2f}*\n\n"
         store_text += "━━━━━━━━━━━━━━━━━━\n\n"
         
         for cat_key, cat_name in categories.items():
@@ -98,13 +253,14 @@ async def show_api_store(chat_id: str):
                 store_text += "\n"
         
         store_text += "━━━━━━━━━━━━━━━━━━\n"
-        store_text += "👇 برای خرید، دسته مورد نظر را انتخاب کن:"
+        store_text += "👇 دسته مورد نظر را انتخاب کن:"
         
         keyboard = create_inline_keyboard([
             [("🧠 هوش مصنوعی", "store_cat_AI"), ("💰 مالی", "store_cat_Finance")],
             [("📱 اجتماعی", "store_cat_Social"), ("🌍 داده", "store_cat_Data")],
             [("🛠️ توسعه", "store_cat_Dev"), ("🏢 کسب‌وکار", "store_cat_Business")],
-            [("📦 مشاهده همه", "store_cat_ALL")]
+            [("📦 مشاهده همه", "store_cat_ALL")],
+            [("💰 شارژ کیف پول", "wallet_charge_menu")]
         ])
         
         await send_telegram_message(chat_id, store_text, parse_mode="Markdown", reply_markup=keyboard)
@@ -113,7 +269,6 @@ async def show_api_store(chat_id: str):
 
 
 async def show_category_apis(chat_id: str, category: str):
-    """نمایش APIهای یک دسته خاص"""
     db = SessionLocal()
     try:
         if category == "ALL":
@@ -131,11 +286,14 @@ async def show_category_apis(chat_id: str, category: str):
             text += f"   {api.description}\n"
             text += f"   💵 ${api.price_monthly}/ماه | 🎯 {api.fair_use_limit} درخواست\n\n"
         
-        text += "━━━━━━━━━━━━━━━━━━\n👇 برای خرید، روی دکمه بزن:"
+        text += "━━━━━━━━━━━━━━━━━━\n👇 برای خرید با کیف پول، روی دکمه بزن:"
         
         keyboard = create_inline_keyboard([
-            [(f"💳 خرید {api.name}", f"buy_api_{api.id}")] for api in apis[:5]
-        ] + [[("🔙 بازگشت به فروشگاه", "back_to_store")]])
+            [(f"💳 خرید {api.name} (${api.price_monthly})", f"buy_api_{api.id}")] for api in apis[:5]
+        ] + [
+            [("💰 شارژ کیف پول", "wallet_charge_menu")],
+            [("🔙 بازگشت به فروشگاه", "back_to_store")]
+        ])
         
         await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
     finally:
@@ -143,7 +301,7 @@ async def show_category_apis(chat_id: str, category: str):
 
 
 async def buy_api(chat_id: str, api_id: int):
-    """خرید اشتراک یک API"""
+    """خرید اشتراک API با کسر از کیف پول"""
     db = SessionLocal()
     try:
         api = db.query(APIMarketplace).filter(APIMarketplace.id == api_id).first()
@@ -151,6 +309,9 @@ async def buy_api(chat_id: str, api_id: int):
             await send_telegram_message(chat_id, "⚠️ API یافت نشد!")
             return
         
+        wallet = get_or_create_wallet(db, chat_id)
+        
+        # بررسی اشتراک فعلی
         existing = db.query(UserAPISubscription).filter(
             UserAPISubscription.user_chat_id == chat_id,
             UserAPISubscription.api_id == api_id,
@@ -160,11 +321,47 @@ async def buy_api(chat_id: str, api_id: int):
         if existing:
             await send_telegram_message(
                 chat_id,
-                f"✅ شما قبلاً اشتراک *{api.name}* را دارید!\n\nمی‌توانید آن را به ربات خود وصل کنید.",
+                f"✅ شما قبلاً اشتراک *{api.name}* را دارید!\n\n"
+                f"📅 تاریخ انقضا: {existing.expires_at.strftime('%Y-%m-%d') if existing.expires_at else '—'}",
                 parse_mode="Markdown"
             )
             return
         
+        # 🚦 بررسی موجودی کیف پول
+        if wallet.balance_usd < api.price_monthly:
+            shortage = api.price_monthly - wallet.balance_usd
+            await send_telegram_message(
+                chat_id,
+                f"⚠️ *موجودی کافی نیست!*\n━━━━━━━━━━━━━━━━━━\n\n"
+                f"💵 موجودی شما: ${wallet.balance_usd:.2f}\n"
+                f"💰 قیمت {api.name}: ${api.price_monthly:.2f}\n"
+                f"📊 کسری: ${shortage:.2f}\n\n"
+                f"👇 لطفاً کیف پول خود را شارژ کنید:",
+                parse_mode="Markdown",
+                reply_markup=create_inline_keyboard([
+                    [("💳 شارژ کیف پول", "wallet_charge_menu")],
+                    [("🔙 بازگشت", "back_to_store")]
+                ])
+            )
+            return
+        
+        # ✅ کسر از کیف پول
+        new_balance = wallet.balance_usd - api.price_monthly
+        transaction = WalletTransaction(
+            user_chat_id=chat_id,
+            type="purchase",
+            amount=-api.price_monthly,
+            balance_after=new_balance,
+            description=f"خرید اشتراک {api.name} (۳۰ روزه)",
+            payment_gateway="wallet",
+            status="completed"
+        )
+        db.add(transaction)
+        
+        wallet.balance_usd = new_balance
+        wallet.total_spent += api.price_monthly
+        
+        # ایجاد اشتراک
         new_sub = UserAPISubscription(
             user_chat_id=chat_id,
             api_id=api_id,
@@ -172,18 +369,33 @@ async def buy_api(chat_id: str, api_id: int):
             expires_at=datetime.utcnow() + timedelta(days=30)
         )
         db.add(new_sub)
+        
+        # ثبت سفارش
+        order = Order(
+            user_chat_id=chat_id,
+            order_type="api_subscription",
+            item_id=api.id,
+            item_name=api.name,
+            amount=api.price_monthly,
+            payment_method="wallet",
+            payment_status="paid",
+            paid_at=datetime.utcnow()
+        )
+        db.add(order)
+        
         db.commit()
         
         await send_telegram_message(
             chat_id,
             f"🎉 *خرید موفق!*\n━━━━━━━━━━━━━━━━━━\n\n"
             f"{api.icon} *{api.name}*\n"
-            f"💵 قیمت: ${api.price_monthly}/ماه\n"
+            f"💵 قیمت: ${api.price_monthly:.2f}\n"
             f"📅 انقضا: ۳۰ روز دیگر\n"
             f"🎯 سهمیه: {api.fair_use_limit} درخواست\n\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"✅ این API به حساب شما اضافه شد!\n"
-            f"🔖 دستور /mybots را بزنید تا به ربات وصل کنید.",
+            f"💰 از کیف پول کسر شد\n"
+            f"💵 موجودی جدید: *${new_balance:.2f}*\n\n"
+            f"✅ برای اتصال به ربات، /mybots را بزنید.",
             parse_mode="Markdown"
         )
     except Exception as e:
@@ -197,7 +409,6 @@ async def buy_api(chat_id: str, api_id: int):
 # 🔗 اتصال API به ربات فرزند
 # ==========================================
 async def show_api_connection_screen(chat_id: str, bot_id: int):
-    """نمایش صفحه انتخاب API برای اتصال به ربات"""
     db = SessionLocal()
     try:
         bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
@@ -217,8 +428,7 @@ async def show_api_connection_screen(chat_id: str, bot_id: int):
                 chat_id,
                 "🔗 *اتصال API به ربات*\n\n"
                 "شما هنوز API خریداری نکرده‌اید!\n"
-                "با خرید API، ربات شما قدرتمندتر می‌شود. 💪\n\n"
-                "🛒 از فروشگاه بخرید یا بدون API ادامه دهید.",
+                "💰 ابتدا کیف پول خود را شارژ کنید و API بخرید.",
                 parse_mode="Markdown",
                 reply_markup=keyboard
             )
@@ -243,7 +453,6 @@ async def show_api_connection_screen(chat_id: str, bot_id: int):
 
 
 async def toggle_api_for_bot(chat_id: str, api_id: int, bot_id: int):
-    """تغییر وضعیت اتصال یک API به ربات"""
     db = SessionLocal()
     try:
         bot = db.query(GeneratedBot).filter(
@@ -272,7 +481,6 @@ async def toggle_api_for_bot(chat_id: str, api_id: int, bot_id: int):
 
 
 async def finish_api_connection(chat_id: str, bot_id: int):
-    """اتمام مرحله اتصال و رفتن به دریافت توکن"""
     db = SessionLocal()
     try:
         bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
@@ -281,7 +489,6 @@ async def finish_api_connection(chat_id: str, bot_id: int):
         
         connected = list(bot.connected_apis or [])
         
-        # به‌روزرسانی پرامپت با لیست ابزارهای متصل
         if connected:
             api_names = []
             for api_id in connected:
@@ -353,7 +560,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
         await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌ها استفاده کنید.")
         return True
     elif stage == "waiting_token":
-        # دریافت توکن از کاربر
         if len(user_text) > 40 and ":" in user_text:
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
@@ -418,7 +624,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
 """
     
     try:
-        print("🧠 Calling Groq to generate bot structure...")
         response_text = await call_groq([
             {"role": "system", "content": "تو یک مهندس نرم‌افزار حرفه‌ای هستی. فقط JSON معتبر خروجی بده."},
             {"role": "user", "content": generation_prompt}
@@ -431,7 +636,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
             
         bot_structure = json.loads(response_text.strip())
     except Exception as e:
-        print(f"❌ Generation error: {e}")
         await send_telegram_message(chat_id, f"⚠️ خطا در تولید ساختار ربات. لطفاً دوباره /makebot را بزنید.")
         if chat_id in pending_bot_creation:
             del pending_bot_creation[chat_id]
@@ -456,14 +660,9 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     state["stage"] = "connecting_apis"
     
     await send_telegram_message(chat_id, "⚙️ ساختار ربات ساخته شد! حالا ابزارها را وصل می‌کنیم... ⏳")
-    
-    # 🔗 نمایش صفحه اتصال API (مرحله جدید!)
     await show_api_connection_screen(chat_id, new_bot.id)
 
 
-# ==========================================
-# 🧠 سیستم آموزش ربات‌ها (/teach_bot)
-# ==========================================
 async def teach_bot(chat_id: str, db):
     bots = db.query(GeneratedBot).filter(
         GeneratedBot.creator_chat_id == chat_id,
@@ -560,6 +759,35 @@ async def handle_callback(request: Request):
         elif callback_data == "cmd_teachbot":
             await teach_bot(chat_id, db)
         
+        # 💰 کیف پول (Wallet)
+        elif callback_data == "cmd_wallet":
+            await show_wallet_menu(chat_id)
+        
+        elif callback_data == "wallet_charge_menu":
+            await show_charge_menu(chat_id)
+        
+        elif callback_data == "wallet_gift_50":
+            await gift_wallet(chat_id, 50.0)
+        
+        elif callback_data == "wallet_history":
+            await show_transaction_history(chat_id)
+        
+        elif callback_data.startswith("wallet_charge_"):
+            await send_telegram_message(
+                chat_id,
+                "🔒 *به زودی!*\n\nسیستم پرداخت کریپتویی در حال راه‌اندازی است.\n\n"
+                "فعلاً از هدیه‌ی رایگان $50 استفاده کنید! 🎁",
+                parse_mode="Markdown"
+            )
+        
+        elif callback_data == "back_to_main":
+            keyboard = create_inline_keyboard([
+                [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
+                [("💰 کیف پول", "cmd_wallet"), ("🤖 ربات‌های من", "cmd_mybots")],
+                [("🎓 آموزش ربات", "cmd_teachbot")]
+            ])
+            await send_telegram_message(chat_id, "🏠 منوی اصلی:", reply_markup=keyboard)
+        
         # 🛒 فروشگاه API
         elif callback_data.startswith("store_cat_"):
             category = callback_data.replace("store_cat_", "")
@@ -575,7 +803,7 @@ async def handle_callback(request: Request):
         elif callback_data == "go_to_store_from_bot":
             await show_api_store(chat_id)
         
-        # 🔗 اتصال API به ربات (مرحله جدید!)
+        # 🔗 اتصال API به ربات
         elif callback_data.startswith("toggle_api_"):
             api_id = int(callback_data.split("_")[2])
             if state and "bot_id" in state:
@@ -665,11 +893,7 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
                 [(TEMPLATES["tpl_airdrop"]["name"], "tpl_airdrop"), (TEMPLATES["tpl_school"]["name"], "tpl_school")],
                 [(TEMPLATES["tpl_custom"]["name"], "tpl_custom")]
             ])
-            await send_telegram_message(
-                chat_id,
-                "🔙 به مرحله قبل برگشتید.",
-                reply_markup=keyboard
-            )
+            await send_telegram_message(chat_id, "🔙 به مرحله قبل برگشتید.", reply_markup=keyboard)
         return True
 
     if text == "/makebot":
@@ -709,6 +933,10 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         await show_api_store(chat_id)
         return True
     
+    elif text == "/wallet":
+        await show_wallet_menu(chat_id)
+        return True
+    
     return False
 
 
@@ -717,7 +945,6 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
 # ==========================================
 @router.post("/webhook")
 async def telegram_webhook(request: Request):
-    print("📩 ========== WEBHOOK RECEIVED ==========")
     try:
         data = await request.json()
         
@@ -760,15 +987,18 @@ async def telegram_webhook(request: Request):
                 return {"ok": True}
             db.close()
         
+        # منوی اصلی با دکمه‌ی کیف پول جدید
         keyboard = create_inline_keyboard([
             [("🏭 ساخت ربات", "cmd_makebot"), ("🛒 فروشگاه API", "cmd_apistore")],
-            [("🤖 ربات‌های من", "cmd_mybots"), ("🎓 آموزش ربات", "cmd_teachbot")]
+            [("💰 کیف پول", "cmd_wallet"), ("🤖 ربات‌های من", "cmd_mybots")],
+            [("🎓 آموزش ربات", "cmd_teachbot")]
         ])
         await send_telegram_message(
             chat_id,
             f"👋 سلام {user_name}!\n\n"
             f"🏭 /makebot - ساخت ربات\n"
             f"🛒 /apistore - فروشگاه API\n"
+            f"💰 /wallet - کیف پول\n"
             f"🤖 /mybots - ربات‌های من\n"
             f"🎓 /teach_bot - آموزش ربات",
             reply_markup=keyboard
@@ -779,7 +1009,6 @@ async def telegram_webhook(request: Request):
         import traceback
         traceback.print_exc()
     
-    print("📩 ========== WEBHOOK END ==========\n")
     return {"ok": True}
 
 
