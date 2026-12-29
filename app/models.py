@@ -172,11 +172,11 @@ class APIUsageLog(Base):
 
 
 # ==========================================
-# 💰 سیستم پرداخت و کیف پول (جدید!)
+# 💰 سیستم پرداخت و کیف پول + ارجاع
 # ==========================================
 
 class Wallet(Base):
-    """کیف پول کاربر - موجودی به دلار"""
+    """کیف پول کاربر - موجودی به دلار + سیستم ارجاع"""
     __tablename__ = "wallets"
     
     id = Column(Integer, primary_key=True, index=True)
@@ -184,6 +184,13 @@ class Wallet(Base):
     balance_usd = Column(Float, default=0.0)       # موجودی فعلی
     total_charged = Column(Float, default=0.0)     # کل شارژ شده
     total_spent = Column(Float, default=0.0)       # کل خرج شده
+    
+    # 🎯 سیستم ارجاع (جدید!)
+    referral_code = Column(String(20), unique=True, nullable=True)  # کد ارجاع اختصاصی
+    referred_by = Column(String(20), nullable=True)                 # کد کسی که این کاربر را آورده
+    total_referrals = Column(Integer, default=0)                    # تعداد دعوت‌های موفق
+    total_referral_earnings = Column(Float, default=0.0)            # درآمد از ارجاع
+    
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -194,7 +201,7 @@ class WalletTransaction(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_chat_id = Column(String(100), nullable=False, index=True)
-    type = Column(String(20), nullable=False)      # charge / purchase / gift / refund
+    type = Column(String(20), nullable=False)      # charge / purchase / gift / welcome / referral / refund
     amount = Column(Float, nullable=False)         # مثبت برای شارژ، منفی برای خرید
     balance_after = Column(Float, nullable=False)  # موجودی بعد از تراکنش
     description = Column(Text, nullable=True)
