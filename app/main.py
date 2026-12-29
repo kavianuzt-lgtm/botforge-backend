@@ -2,10 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 import asyncio
+import os
 from .config import settings
 from .routers import auth, bots, payments, telegram, child_bots, api_marketplace
 from .database import Base, engine, SessionLocal
 from . import models
+from . import crypto_payment
 from .scheduler import start_scheduler
 
 app = FastAPI(
@@ -108,11 +110,59 @@ async def reset_wallets_table():
         return {"error": str(e)}
 
 
+@app.get("/reset-crypto-deposits")
+async def reset_crypto_deposits_table():
+    """بازسازی جدول درخواست‌های شارژ کریپتو"""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS crypto_deposit_requests CASCADE"))
+            conn.commit()
+        Base.metadata.create_all(bind=engine)
+        return {"message": "جدول crypto_deposit_requests با موفقیت بازسازی شد ✅"}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 @app.get("/seed-apis")
 async def seed_apis():
     result = seed_apis_data()
     return {"message": result, "status": "success"}
 
+
+# ==========================================
+# 💎 Endpointهای مدیریت پرداخت کریپتو (فقط ادمین)
+# ==========================================
+
+@app.get("/admin/crypto/pending")
+async def admin_pending_deposits(admin_key: str = ""):
+    """نمایش درخواست‌های شارژ در انتظار تأیید"""
+    if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
+        return {"error": "Unauthorized: کلید ادمین اشتباه است."}
+    requests = crypto_payment.get_pending_requests()
+    return {"total": len(requests), "requests": requests}
+
+
+@app.post("/admin/crypto/approve/{request_id}")
+async def admin_approve_deposit(request_id: int, admin_key: str = ""):
+    """تأیید درخواست شارژ و افزایش موجودی کاربر"""
+    if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
+        return {"error": "Unauthorized"}
+    result = crypto_payment.approve_deposit(request_id, "admin_system")
+    return result
+
+
+@app.post("/admin/crypto/reject/{request_id}")
+async def admin_reject_deposit(request_id: int, admin_key: str = "", reason: str = ""):
+    """رد درخواست شارژ"""
+    if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
+        return {"error": "Unauthorized"}
+    result = crypto_payment.reject_deposit(request_id, "admin_system", reason)
+    return result
+
+
+# ==========================================
+# 🏠 Endpointهای اصلی
+# ==========================================
 
 @app.get("/")
 async def root():
