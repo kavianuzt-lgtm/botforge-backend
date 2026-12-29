@@ -12,6 +12,7 @@ from ..models import (
     APIMarketplace, UserAPISubscription,
     Wallet, WalletTransaction, Order
 )
+from .. import crypto_payment  # 👈 ایمپورت ماژول پرداخت کریپتو
 
 router = APIRouter()
 
@@ -21,7 +22,6 @@ BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL_NAME = "qwen/qwen3.8-27b"
 
-# 👇 نام کاربری ربات شما
 BOT_USERNAME = "botforge_001_bot"
 
 print(f"🔑 BOT_TOKEN loaded: {BOT_TOKEN[:10]}...{BOT_TOKEN[-5:]}" if BOT_TOKEN else "❌ BOT_TOKEN NOT SET")
@@ -35,6 +35,7 @@ TEMPLATES = {
 }
 
 pending_bot_creation = {}
+pending_crypto_deposit = {}  # 👈 ذخیره موقت درخواست شارژ کاربر
 
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
     payload = {"chat_id": chat_id, "text": text}
@@ -109,11 +110,14 @@ async def show_wallet_menu(chat_id: str):
 
 async def show_charge_menu(chat_id: str):
     text = "💳 *شارژ کیف پول*\n━━━━━━━━━━━━━━━━━━\n\n"
-    text += "🎁 *هدیه رایگان* (فقط برای تست):\nیک بار می‌توانی $50 هدیه بگیری! 🎉\n\n"
-    text += "━━━━━━━━━━━━━━━━━━\n🔒 در آینده: پرداخت با کریپتو (USDT, TON, BTC)\n"
+    text += "💎 *شارژ با ارز دیجیتال (USDT - شبکه TRC20)*\n"
+    text += "واریز سریع، امن و بدون کارمزد اضافی!\n\n"
+    text += "━━━━━━━━━━━━━━━━━━\n"
     keyboard = create_inline_keyboard([
-        [("🎁 دریافت $50 هدیه (تست)", "wallet_gift_50")],
-        [("💎 شارژ $10 (به زودی)", "wallet_charge_10")],
+        [("💎 شارژ ۱۰ دلار", "wallet_charge_10_usdt")],
+        [("💎 شارژ ۲۵ دلار", "wallet_charge_25_usdt")],
+        [("💎 شارژ ۵۰ دلار", "wallet_charge_50_usdt")],
+        [("🎁 دریافت ۵۰ دلار هدیه (تست)", "wallet_gift_50")],
         [("🔙 بازگشت", "cmd_wallet")]
     ])
     await send_telegram_message(chat_id, text, parse_mode="Markdown", reply_markup=keyboard)
@@ -469,7 +473,38 @@ async def handle_callback(request: Request):
         elif callback_data == "wallet_charge_menu": await show_charge_menu(chat_id)
         elif callback_data == "wallet_gift_50": await gift_wallet(chat_id, 50.0)
         elif callback_data == "wallet_history": await show_transaction_history(chat_id)
-        elif callback_data.startswith("wallet_charge_"): await send_telegram_message(chat_id, "🔒 *به زودی!*\n\nسیستم پرداخت کریپتویی در حال راه‌اندازی است.\n\nفعلاً از هدیه‌ی رایگان $50 استفاده کنید! 🎁", parse_mode="Markdown")
+        
+        # 👈 منطق جدید پرداخت کریپتو
+        elif callback_data.startswith("wallet_charge_"):
+            parts = callback_data.split("_")
+            if len(parts) >= 3 and parts[2].isdigit():
+                amount = float(parts[2])
+                crypto = "USDT_TRC20"
+                
+                result = crypto_payment.create_deposit_request(chat_id, amount, crypto)
+                
+                if not result["success"]:
+                    await send_telegram_message(chat_id, f"⚠️ خطا: {result['error']}")
+                    return {"ok": True}
+                
+                pending_crypto_deposit[chat_id] = {
+                    "request_id": result["request_id"],
+                    "amount": amount
+                }
+                
+                msg = (
+                    f"💎 *درخواست شارژ {amount}$*\n"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                    f"لطفاً دقیقاً مبلغ **{result['expected_amount']} USDT** را به آدرس زیر واریز کنید:\n\n"
+                    f"`{result['wallet_address']}`\n\n"
+                    f"⚠️ *توجه بسیار مهم:* شبکه باید حتماً **TRON (TRC20)** باشد. ارسال از شبکه‌ی دیگر باعث از دست رفتن سرمایه می‌شود!\n\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"👇 پس از واریز، **کد پیگیری (TXID)** تراکنش را همین‌جا به صورت متنی ارسال کنید."
+                )
+                await send_telegram_message(chat_id, msg, parse_mode="Markdown")
+            else:
+                await send_telegram_message(chat_id, "⚠️ خطا در پردازش درخواست.")
+                
         elif callback_data == "back_to_main": await send_telegram_message(chat_id, "🏠 منوی اصلی:", reply_markup=get_main_menu_keyboard())
         elif callback_data.startswith("store_cat_"): await show_category_apis(chat_id, callback_data.replace("store_cat_", ""))
         elif callback_data == "back_to_store": await show_api_store(chat_id)
@@ -516,6 +551,28 @@ async def handle_callback(request: Request):
     return {"ok": True}
 
 async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
+    # 👈 بررسی اینکه آیا کاربر در حال ارسال کد پیگیری (TXID) شارژ است
+    if chat_id in pending_crypto_deposit:
+        txid = text.strip()
+        req_data = pending_crypto_deposit[chat_id]
+        
+        result = crypto_payment.submit_transaction(req_data["request_id"], chat_id, txid)
+        
+        if result["success"]:
+            await send_telegram_message(
+                chat_id,
+                f"✅ *کد پیگیری با موفقیت ثبت شد!*\n\n"
+                f"🔍 درخواست شما در صف بررسی ادمین قرار گرفت.\n"
+                f"پس از تأیید، مبلغ {req_data['amount']}$ به کیف پول شما اضافه خواهد شد.\n\n"
+                f"💡 معمولاً این فرآیند کمتر از ۱ ساعت طول می‌کشد.",
+                parse_mode="Markdown"
+            )
+        else:
+            await send_telegram_message(chat_id, f"⚠️ خطا در ثبت کد پیگیری: {result['error']}")
+        
+        del pending_crypto_deposit[chat_id]
+        return True
+
     if text.startswith("/start ref_"):
         ref_code = text.split("ref_")[1].strip()
         gift = await process_referral(chat_id, ref_code)
