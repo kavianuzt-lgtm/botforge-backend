@@ -12,7 +12,8 @@ from ..models import (
     APIMarketplace, UserAPISubscription,
     Wallet, WalletTransaction, Order
 )
-from .. import crypto_payment  # 👈 ایمپورت ماژول پرداخت کریپتو
+from .. import crypto_payment
+from .. import quantum_crypto  # 👈 ایمپورت ماژول رمزنگاری پساکوانتومی
 
 router = APIRouter()
 
@@ -35,7 +36,7 @@ TEMPLATES = {
 }
 
 pending_bot_creation = {}
-pending_crypto_deposit = {}  # 👈 ذخیره موقت درخواست شارژ کاربر
+pending_crypto_deposit = {}
 
 async def send_telegram_message(chat_id: str, text: str, parse_mode: str = None, reply_markup: dict = None):
     payload = {"chat_id": chat_id, "text": text}
@@ -381,7 +382,21 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
             if bot:
-                bot.bot_token = user_text
+                # 🔐 رمزنگاری توکن با الگوریتم هیبریدی (X25519 + AES-GCM)
+                kyber_public_key = os.getenv("KYBER_PUBLIC_KEY")
+                if kyber_public_key:
+                    encrypted_token = quantum_crypto.encrypt_token(user_text, kyber_public_key)
+                    if encrypted_token:
+                        bot.bot_token = encrypted_token
+                        bot.is_quantum_encrypted = True
+                        print(f"✅ توکن ربات {bot.bot_name} با موفقیت رمزنگاری شد!")
+                    else:
+                        bot.bot_token = user_text
+                        bot.is_quantum_encrypted = False
+                else:
+                    bot.bot_token = user_text
+                    bot.is_quantum_encrypted = False
+                
                 bot.status = "active"
                 db.commit()
                 await send_telegram_message(chat_id, f"🎊 *تبریک! ربات «{bot.bot_name}» فعال شد!*\n━━━━━━━━━━━━━━━━━━\n\n🔑 توکن دریافت و ذخیره شد.\n🤖 ربات شما آماده‌ی استفاده است!\n🔗 {len(bot.connected_apis or [])} API به آن وصل است.\n\n📢 با /mybots لیست ربات‌هایتان را ببینید.", parse_mode="Markdown")
@@ -474,7 +489,6 @@ async def handle_callback(request: Request):
         elif callback_data == "wallet_gift_50": await gift_wallet(chat_id, 50.0)
         elif callback_data == "wallet_history": await show_transaction_history(chat_id)
         
-        # 👈 منطق جدید پرداخت کریپتو
         elif callback_data.startswith("wallet_charge_"):
             parts = callback_data.split("_")
             if len(parts) >= 3 and parts[2].isdigit():
@@ -551,7 +565,6 @@ async def handle_callback(request: Request):
     return {"ok": True}
 
 async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
-    # 👈 بررسی اینکه آیا کاربر در حال ارسال کد پیگیری (TXID) شارژ است
     if chat_id in pending_crypto_deposit:
         txid = text.strip()
         req_data = pending_crypto_deposit[chat_id]
