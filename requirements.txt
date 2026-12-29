@@ -14,3 +14,9 @@ python-multipart==0.0.20
 duckduckgo-search==6.4.2
 apscheduler==3.10.4
 groq==0.13.1
+
+# ==========================================
+# 🔐 رمزنگاری پساکوانتومی (Post-Quantum Cryptography)
+# ==========================================
+pqcrypto==0.2.0
+cryptography>=41.0.0
