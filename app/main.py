@@ -112,7 +112,6 @@ async def reset_wallets_table():
 
 @app.get("/reset-crypto-deposits")
 async def reset_crypto_deposits_table():
-    """بازسازی جدول درخواست‌های شارژ کریپتو"""
     try:
         with engine.connect() as conn:
             conn.execute(text("DROP TABLE IF EXISTS crypto_deposit_requests CASCADE"))
@@ -131,6 +130,7 @@ async def seed_apis():
 
 # ==========================================
 # 💎 Endpointهای مدیریت پرداخت کریپتو (فقط ادمین)
+# 👇 همه به GET تغییر کردند تا از مرورگر قابل اجرا باشند
 # ==========================================
 
 @app.get("/admin/crypto/pending")
@@ -142,18 +142,18 @@ async def admin_pending_deposits(admin_key: str = ""):
     return {"total": len(requests), "requests": requests}
 
 
-@app.post("/admin/crypto/approve/{request_id}")
+@app.get("/admin/crypto/approve/{request_id}")
 async def admin_approve_deposit(request_id: int, admin_key: str = ""):
-    """تأیید درخواست شارژ و افزایش موجودی کاربر"""
+    """تأیید درخواست شارژ و افزایش موجودی کاربر (از طریق مرورگر)"""
     if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
         return {"error": "Unauthorized"}
     result = crypto_payment.approve_deposit(request_id, "admin_system")
     return result
 
 
-@app.post("/admin/crypto/reject/{request_id}")
+@app.get("/admin/crypto/reject/{request_id}")
 async def admin_reject_deposit(request_id: int, admin_key: str = "", reason: str = ""):
-    """رد درخواست شارژ"""
+    """رد درخواست شارژ (از طریق مرورگر)"""
     if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
         return {"error": "Unauthorized"}
     result = crypto_payment.reject_deposit(request_id, "admin_system", reason)
