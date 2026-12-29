@@ -92,6 +92,9 @@ class GeneratedBot(Base):
     welcome_message = Column(Text)
     help_message = Column(Text)
     
+    # 🔗 APIهای متصل به ربات (جدید!)
+    connected_apis = Column(JSON, default=list)  # لیست شناسه‌های API متصل
+    
     # تست و وضعیت
     test_questions = Column(JSON)
     test_result = Column(Text)
