@@ -130,7 +130,6 @@ async def seed_apis():
 
 # ==========================================
 # 💎 Endpointهای مدیریت پرداخت کریپتو (فقط ادمین)
-# 👇 همه به GET تغییر کردند تا از مرورگر قابل اجرا باشند
 # ==========================================
 
 @app.get("/admin/crypto/pending")
@@ -158,6 +157,28 @@ async def admin_reject_deposit(request_id: int, admin_key: str = "", reason: str
         return {"error": "Unauthorized"}
     result = crypto_payment.reject_deposit(request_id, "admin_system", reason)
     return result
+
+
+# ==========================================
+# 🔐 Endpoint تولید کلیدهای پساکوانتومی (فقط یک بار اجرا شود)
+# ==========================================
+
+@app.get("/generate-quantum-keys")
+async def generate_quantum_keys(admin_key: str = ""):
+    """تولید کلیدهای پساکوانتومی Kyber و Dilithium"""
+    if admin_key != os.getenv("ADMIN_SECRET_KEY", "kavian_genesis_2026"):
+        return {"error": "Unauthorized: کلید ادمین اشتباه است."}
+    
+    try:
+        from .quantum_crypto import generate_kyber_keys, generate_dilithium_keys
+        
+        return {
+            "message": "✅ کلیدها با موفقیت تولید شدند. این مقادیر را در Environment Variables Render کپی کنید و سپس این endpoint را حذف یا غیرفعال کنید.",
+            "kyber": generate_kyber_keys(),
+            "dilithium": generate_dilithium_keys()
+        }
+    except Exception as e:
+        return {"error": f"خطا در تولید کلیدها: {str(e)}"}
 
 
 # ==========================================
