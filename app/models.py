@@ -92,8 +92,8 @@ class GeneratedBot(Base):
     welcome_message = Column(Text)
     help_message = Column(Text)
     
-    # 🔗 APIهای متصل به ربات (جدید!)
-    connected_apis = Column(JSON, default=list)  # لیست شناسه‌های API متصل
+    # 🔗 APIهای متصل به ربات
+    connected_apis = Column(JSON, default=list)
     
     # تست و وضعیت
     test_questions = Column(JSON)
@@ -108,36 +108,36 @@ class GeneratedBot(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
 
-# 🧠 جدول جدید: حافظه مکالمه برای ربات‌های فرزند
+# 🧠 حافظه مکالمه برای ربات‌های فرزند
 class ChildBotMemory(Base):
     __tablename__ = "child_bot_memories"
     
     id = Column(Integer, primary_key=True, index=True)
-    bot_id = Column(Integer, index=True)           # شناسه ربات فرزند
-    chat_id = Column(String, index=True)           # شناسه چت کاربر
-    role = Column(String)                          # user یا assistant
-    content = Column(Text)                         # محتوای پیام
+    bot_id = Column(Integer, index=True)
+    chat_id = Column(String, index=True)
+    role = Column(String)
+    content = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 # ==========================================
-# 🌍 مدل‌های جدید: API Marketplace
+# 🌍 API Marketplace
 # ==========================================
 
 class APIMarketplace(Base):
-    """جدول لیست ۱۰۰ API موجود در مارکت‌پلیس"""
+    """جدول لیست APIهای موجود در مارکت‌پلیس"""
     __tablename__ = "api_marketplace"
     
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), nullable=False)       # نام API
-    category = Column(String(50), nullable=False)    # دسته‌بندی (AI, Finance, etc.)
-    provider = Column(String(50), nullable=False)    # ارائه‌دهنده (OpenAI, Google, etc.)
-    description = Column(Text, nullable=True)        # توضیح کوتاه
-    price_monthly = Column(Float, nullable=False)    # قیمت ماهانه به دلار
-    endpoint_url = Column(String(500), nullable=True)# آدرس مستندات API
-    auth_type = Column(String(20), nullable=True)    # Bearer, API-Key, OAuth
-    fair_use_limit = Column(Integer, default=1000)   # سقف استفاده ماهانه
-    icon = Column(String(10), nullable=True)         # ایموجی آیکون
+    name = Column(String(100), nullable=False)
+    category = Column(String(50), nullable=False)
+    provider = Column(String(50), nullable=False)
+    description = Column(Text, nullable=True)
+    price_monthly = Column(Float, nullable=False)
+    endpoint_url = Column(String(500), nullable=True)
+    auth_type = Column(String(20), nullable=True)
+    fair_use_limit = Column(Integer, default=1000)
+    icon = Column(String(10), nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
@@ -149,23 +149,74 @@ class UserAPISubscription(Base):
     __tablename__ = "user_api_subscriptions"
     
     id = Column(Integer, primary_key=True, index=True)
-    user_chat_id = Column(String(100), nullable=False, index=True)  # شناسه کاربر تلگرام
+    user_chat_id = Column(String(100), nullable=False, index=True)
     api_id = Column(Integer, ForeignKey("api_marketplace.id"), nullable=False)
-    bot_id = Column(Integer, ForeignKey("generated_bots.id"), nullable=True)  # رباتی که API به آن وصل شده
-    status = Column(String(20), default="active")    # active, expired, cancelled
+    bot_id = Column(Integer, ForeignKey("generated_bots.id"), nullable=True)
+    status = Column(String(20), default="active")
     started_at = Column(DateTime(timezone=True), server_default=func.now())
-    expires_at = Column(DateTime(timezone=True), nullable=True)  # تاریخ انقضا
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     api = relationship("APIMarketplace", back_populates="subscriptions")
 
 
 class APIUsageLog(Base):
-    """جدول لاگ استفاده از APIها (برای Fair Use Policy)"""
+    """جدول لاگ استفاده از APIها"""
     __tablename__ = "api_usage_logs"
     
     id = Column(Integer, primary_key=True, index=True)
     subscription_id = Column(Integer, ForeignKey("user_api_subscriptions.id"), nullable=False)
     bot_id = Column(Integer, ForeignKey("generated_bots.id"), nullable=False)
-    request_count = Column(Integer, default=1)       # تعداد درخواست در این لاگ
+    request_count = Column(Integer, default=1)
     timestamp = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ==========================================
+# 💰 سیستم پرداخت و کیف پول (جدید!)
+# ==========================================
+
+class Wallet(Base):
+    """کیف پول کاربر - موجودی به دلار"""
+    __tablename__ = "wallets"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_chat_id = Column(String(100), nullable=False, unique=True, index=True)
+    balance_usd = Column(Float, default=0.0)       # موجودی فعلی
+    total_charged = Column(Float, default=0.0)     # کل شارژ شده
+    total_spent = Column(Float, default=0.0)       # کل خرج شده
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class WalletTransaction(Base):
+    """تراکنش‌های کیف پول"""
+    __tablename__ = "wallet_transactions"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_chat_id = Column(String(100), nullable=False, index=True)
+    type = Column(String(20), nullable=False)      # charge / purchase / gift / refund
+    amount = Column(Float, nullable=False)         # مثبت برای شارژ، منفی برای خرید
+    balance_after = Column(Float, nullable=False)  # موجودی بعد از تراکنش
+    description = Column(Text, nullable=True)
+    payment_gateway = Column(String(50), nullable=True)  # nowpayments / test / free
+    payment_ref = Column(String(100), nullable=True)
+    status = Column(String(20), default="completed")     # pending / completed / failed
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Order(Base):
+    """سفارش خرید"""
+    __tablename__ = "orders"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_chat_id = Column(String(100), nullable=False, index=True)
+    order_type = Column(String(30), nullable=False)  # wallet_charge / api_subscription / premium_plan
+    item_id = Column(Integer, nullable=True)
+    item_name = Column(String(100), nullable=True)
+    amount = Column(Float, nullable=False)
+    currency = Column(String(10), default="USD")
+    payment_method = Column(String(30), nullable=True)   # wallet / crypto / free
+    payment_status = Column(String(20), default="pending")  # pending / paid / failed / cancelled
+    payment_ref = Column(String(100), nullable=True)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
