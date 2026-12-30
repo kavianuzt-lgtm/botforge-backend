@@ -76,11 +76,14 @@ class GeneratedBot(Base):
     id = Column(Integer, primary_key=True, index=True)
     creator_chat_id = Column(String, index=True)
     
+    # 🔑 کلید دسترسی به داشبورد وب (فاز ۴ - جدید!)
+    dashboard_access_key = Column(String, unique=True, nullable=True)
+    
     # مشخصات ربات
     bot_name = Column(String)
     description = Column(Text)
     
-    # 🔑 توکن و اتصال تلگرام (رمزنگاری‌شده با الگوریتم هیبریدی)
+    # 🔐 توکن و اتصال تلگرام (رمزنگاری‌شده با الگوریتم هیبریدی)
     bot_token = Column(Text, nullable=True)
     bot_username = Column(String, nullable=True)
     webhook_url = Column(String, nullable=True)
@@ -186,8 +189,8 @@ class Wallet(Base):
     total_charged = Column(Float, default=0.0)
     total_spent = Column(Float, default=0.0)
     
-    # 💎 سیستم اقتصاد داخلی تیکا (جدید!)
-    tika_balance = Column(Float, default=500.0)  # ۵۰۰ تیکا هدیه خوش‌آمدگویی
+    # 💎 سیستم اقتصاد داخلی تیکا
+    tika_balance = Column(Float, default=500.0)
     
     # 🎯 سیستم ارجاع
     referral_code = Column(String(20), unique=True, nullable=True)
@@ -205,7 +208,7 @@ class WalletTransaction(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_chat_id = Column(String(100), nullable=False, index=True)
-    type = Column(String(20), nullable=False)  # charge / purchase / gift / welcome / referral / refund / tika_reward / tika_spend
+    type = Column(String(20), nullable=False)
     amount = Column(Float, nullable=False)
     balance_after = Column(Float, nullable=False)
     description = Column(Text, nullable=True)
