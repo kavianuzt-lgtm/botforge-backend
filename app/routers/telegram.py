@@ -80,7 +80,6 @@ def get_or_create_wallet(db, user_chat_id: str) -> Wallet:
         ref_code = generate_referral_code()
         while db.query(Wallet).filter(Wallet.referral_code == ref_code).first():
             ref_code = generate_referral_code()
-        # 💎 کاربران جدید ۵۰۰ تیکا هدیه می‌گیرند
         wallet = Wallet(user_chat_id=user_chat_id, balance_usd=0.0, tika_balance=500.0, referral_code=ref_code)
         db.add(wallet)
         db.commit()
@@ -207,7 +206,6 @@ async def process_referral(chat_id: str, ref_code: str) -> float:
         referrer.total_referrals += 1
         referrer.total_referral_earnings += 5.0
         
-        # 💎 پاداش تیکا برای ارجاع (۲۰۰ تیکا برای هر دو طرف)
         referrer.tika_balance = (referrer.tika_balance or 0) + 200
         wallet.tika_balance = (wallet.tika_balance or 0) + 200
         
@@ -389,7 +387,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
             if bot:
-                # 💎 بررسی و کسر هزینه‌ی ساخت ربات (۵۰۰ تیکا)
                 wallet = db.query(Wallet).filter(Wallet.user_chat_id == chat_id).first()
                 tika_cost = 500
                 
@@ -404,9 +401,8 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                         f"💵 موجودی فعلی شما: {wallet.tika_balance if wallet else 0} تیکا\n\n"
                         f"🎯 برای دریافت تیکای رایگان، دوستانت را با دستور /invite دعوت کن!"
                     )
-                    return True # فرآیند ساخت متوقف می‌شود
+                    return True
 
-                # 🔐 رمزنگاری توکن با الگوریتم هیبریدی (X25519 + AES-GCM)
                 kyber_public_key = os.getenv("KYBER_PUBLIC_KEY")
                 if kyber_public_key:
                     encrypted_token = quantum_crypto.encrypt_token(user_text, kyber_public_key)
@@ -421,7 +417,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     bot.bot_token = user_text
                     bot.is_quantum_encrypted = False
                 
-                # 🔌 تنظیم خودکار Webhook برای ربات فرزند (جدید!)
                 child_webhook_url = f"https://botforge-backend-gv5z.onrender.com/api/v1/child-bot/{user_text}/webhook"
                 set_webhook_api_url = f"https://api.telegram.org/bot{user_text}/setWebhook"
                 try:
@@ -632,14 +627,42 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         del pending_crypto_deposit[chat_id]
         return True
 
-    if text.startswith("/start ref_"):
-        ref_code = text.split("ref_")[1].strip()
-        gift = await process_referral(chat_id, ref_code)
-        if gift > 0:
-            await send_telegram_message(chat_id, f"🎉 *خوش آمدی {user_name}!*\n━━━━━━━━━━━━━━━━━━\n\n🎁 دوستت تو را دعوت کرده و *${gift}* هدیه گرفتی!\n(به جای $10 معمولی، $15 گرفتی! 🌟)\n\n👇 حالا چه کار می‌خواهی بکنی؟", parse_mode="Markdown", reply_markup=get_main_menu_keyboard())
-        else:
-            await send_telegram_message(chat_id, f"👋 سلام {user_name}!\n\n⚠️ کد ارجاع نامعتبر بود، ولی خوش آمدی!", parse_mode="Markdown", reply_markup=get_main_menu_keyboard())
+    # 👈 پیام /start اصلاح‌شده، امن و حرفه‌ای
+    if text == "/start" or text.startswith("/start "):
+        ref_code = None
+        if text.startswith("/start ref_"):
+            ref_code = text.split("ref_")[1].strip()
+            gift = await process_referral(chat_id, ref_code)
+            if gift > 0:
+                await send_telegram_message(
+                    chat_id, 
+                    f"🎉 *خوش آمدی {user_name}!*\n\n🎁 دوستت تو را دعوت کرده و *${gift}* و *۲۰۰ تیکا* هدیه گرفتی!", 
+                    parse_mode="Markdown"
+                )
+        
+        welcome_text = (
+            f"👋 سلام {user_name} عزیز، به **KAVIAN BOTFORGE** خوش آمدی!\n\n"
+            f"🌌 *پلتفرم پیشرفته‌ی ساخت ربات‌های هوشمند تلگرام*\n\n"
+            f"🤖 ربات تلگرام خود را در کمتر از ۱ دقیقه، بدون نیاز به کدنویسی بسازید و آن را به APIهای واقعی (مثل قیمت لحظه‌ای کریپتو، آب‌وهوا و...) متصل کنید.\n\n"
+            f"🔒 *چرا ما متفاوتیم؟*\n"
+            f"✅ امنیت در سطح بانکی و محافظت پیشرفته از تمام داده‌های شما.\n"
+            f"✅ موتور اجرای هوشمند برای پاسخ‌دهی واقعی و لحظه‌ای ربات‌ها.\n"
+            f"✅ سیستم اقتصاد داخلی «تیکا» برای رشد و کسب درآمد.\n\n"
+            f"🔥 *جشنواره‌ی افتتاحیه (فقط تا ۷ روز آینده):*\n"
+            f"🎁 *۵۰۰ تیکا* هدیه‌ی خوش‌آمدگویی دریافت کردید!\n"
+            f"🚀 ساخت *۳ ربات اول* کاملاً **رایگان** است!\n\n"
+            f"👇 همین حالا اولین ربات هوشمند خود را بسازید:"
+        )
+        
+        start_keyboard = create_inline_keyboard([
+            [("🚀 ساخت اولین ربات رایگان", "cmd_makebot")],
+            [("💰 مشاهده‌ی کیف پول و تیکا", "cmd_wallet")],
+            [("🛒 فروشگاه APIهای هوشمند", "cmd_apistore")]
+        ])
+        
+        await send_telegram_message(chat_id, welcome_text, parse_mode="Markdown", reply_markup=start_keyboard)
         return True
+
     if text == "/cancel" and chat_id in pending_bot_creation:
         del pending_bot_creation[chat_id]
         await send_telegram_message(chat_id, "❌ لغو شد.")
