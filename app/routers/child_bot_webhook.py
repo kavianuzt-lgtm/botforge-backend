@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from ..database import SessionLocal
 from ..models import GeneratedBot, ChildBotMemory
 from .. import quantum_crypto
-from . import api_executor
+from .. import api_executor  # 👈 اصلاح شد: از پوشه‌ی app ایمپورت می‌شود
 
 router = APIRouter()
 
@@ -48,13 +48,11 @@ async def child_bot_webhook(bot_token: str, request: Request):
         # پیدا کردن ربات فرزند بر اساس توکن
         db = SessionLocal()
         try:
-            # رمزگشایی توکن‌ها برای مقایسه
             bot = None
             all_bots = db.query(GeneratedBot).filter(GeneratedBot.status == "active").all()
             
             for b in all_bots:
                 if b.is_quantum_encrypted and b.bot_token:
-                    # رمزگشایی توکن
                     kyber_secret_key = os.getenv("KYBER_SECRET_KEY")
                     if kyber_secret_key:
                         decrypted_token = quantum_crypto.decrypt_token(b.bot_token, kyber_secret_key)
@@ -83,10 +81,8 @@ async def child_bot_webhook(bot_token: str, request: Request):
             api_response = await api_executor.execute_api(user_text, connected_apis)
             
             if api_response:
-                # API پاسخ داد
                 reply_text = api_response
             else:
-                # API پاسخ نداد، از هوش مصنوعی استفاده کن
                 reply_text = f"🤖 من پیام شما را دریافت کردم: «{user_text}»\n\nبرای استفاده از قابلیت‌های پیشرفته، لطفاً APIهای مرتبط را از فروشگاه خریداری و به ربات وصل کنید."
             
             # ذخیره پاسخ ربات در حافظه
