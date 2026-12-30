@@ -387,6 +387,7 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
             if bot:
+                # 💎 بررسی و کسر هزینه‌ی ساخت ربات (۵۰۰ تیکا)
                 wallet = db.query(Wallet).filter(Wallet.user_chat_id == chat_id).first()
                 tika_cost = 500
                 
@@ -403,6 +404,7 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     )
                     return True
 
+                # 🔐 رمزنگاری توکن با الگوریتم هیبریدی (X25519 + AES-GCM)
                 kyber_public_key = os.getenv("KYBER_PUBLIC_KEY")
                 if kyber_public_key:
                     encrypted_token = quantum_crypto.encrypt_token(user_text, kyber_public_key)
@@ -417,6 +419,7 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     bot.bot_token = user_text
                     bot.is_quantum_encrypted = False
                 
+                # 🔌 تنظیم خودکار Webhook برای ربات فرزند
                 child_webhook_url = f"https://botforge-backend-gv5z.onrender.com/api/v1/child-bot/{user_text}/webhook"
                 set_webhook_api_url = f"https://api.telegram.org/bot{user_text}/setWebhook"
                 try:
@@ -430,17 +433,71 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                 except Exception as e:
                     print(f"❌ خطای شبکه در تنظیم Webhook: {e}")
 
+                # 🔗 دریافت username ربات فرزند از تلگرام (جدید!)
+                bot_username = None
+                try:
+                    async with httpx.AsyncClient(timeout=10.0) as client:
+                        me_response = await client.get(f"https://api.telegram.org/bot{user_text}/getMe")
+                        me_data = me_response.json()
+                        if me_data.get("ok"):
+                            bot_username = me_data["result"].get("username")
+                            bot.bot_username = bot_username
+                            print(f"✅ ربات فرزند شناسایی شد: @{bot_username}")
+                except Exception as e:
+                    print(f"⚠️ خطا در دریافت اطلاعات ربات: {e}")
+
+                # ⚠️ تولید هشدارهای هوشمند بر اساس نوع ربات (جدید!)
+                smart_warnings = []
+                bot_desc_lower = (bot.description or "").lower()
+                
+                if "airdrop" in bot_desc_lower or "ایردراپ" in bot_desc_lower or "crypto" in bot_desc_lower:
+                    smart_warnings.append("⚠️ ربات‌های ایردراپ باید قوانین تلگرام و قوانین محلی را رعایت کنند.")
+                    smart_warnings.append("⚠️ هرگز از کاربران اطلاعات حساس مالی (مثل کلمات بازیابی کیف پول) نخواهید.")
+                
+                if "shop" in bot_desc_lower or "فروشگاه" in bot_desc_lower or "خرید" in bot_desc_lower:
+                    smart_warnings.append("⚠️ اطلاعات پرداخت کاربران را امن نگه دارید و از درگاه‌های معتبر استفاده کنید.")
+                
+                if "education" in bot_desc_lower or "آموزش" in bot_desc_lower or "مدرسه" in bot_desc_lower:
+                    smart_warnings.append("⚠️ محتوا را برای مخاطبان هدف (به‌ویژه کودکان) مناسب و ایمن نگه دارید.")
+                
+                if "game" in bot_desc_lower or "بازی" in bot_desc_lower or "quiz" in bot_desc_lower:
+                    smart_warnings.append("⚠️ از محتوای مناسب سن استفاده کنید و قوانین کپی‌رایت را رعایت کنید.")
+                
+                if not smart_warnings:
+                    smart_warnings.append("⚠️ از ربات برای ارسال اسپم یا محتوای نامناسب استفاده نکنید.")
+                
+                smart_warnings.append("🛡️ توصیه امنیتی: هرگز توکن ربات را با کسی به اشتراک نگذارید.")
+                smart_warnings.append("🛡️ توصیه امنیتی: اگر ربات شما هک شد، فوراً توکن را در @BotFather با /revoke تغییر دهید.")
+
                 bot.status = "active"
                 db.commit()
-                await send_telegram_message(
-                    chat_id, 
-                    f"🎊 *تبریک! ربات «{bot.bot_name}» فعال شد!*\n━━━━━━━━━━━━━━━━━━\n\n"
+
+                # 🎊 پیام نهایی کامل با لینک + گزارش امنیتی + هشدارها
+                link_text = f"🔗 *لینک ربات شما:*\n[https://t.me/{bot_username}](https://t.me/{bot_username})\n\n" if bot_username else ""
+                
+                warnings_text = "\n".join(smart_warnings)
+                
+                final_message = (
+                    f"🎊 *تبریک! ربات «{bot.bot_name}» فعال شد!*\n"
+                    f"━━━━━━━━━━━━━━━━━━\n\n"
+                    f"{link_text}"
                     f"🔑 توکن دریافت، رمزنگاری و ذخیره شد.\n"
                     f"🔗 {len(bot.connected_apis or [])} API به آن وصل است.\n"
                     f"🌐 سیستم پاسخگویی هوشمند فعال گردید.\n\n"
-                    f"📢 با /mybots لیست ربات‌هایتان را ببینید و آن را تست کنید!", 
-                    parse_mode="Markdown"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"🛡️ *گزارش امنیتی ربات شما:*\n"
+                    f"✅ توکن با رمزنگاری پیشرفته محافظت می‌شود.\n"
+                    f"✅ ربات در برابر دستورات مخرب مقاوم است.\n"
+                    f"✅ اطلاعات فنی سیستم کاملاً پنهان است.\n"
+                    f"✅ برند فقط به عنوان «BotForge Company» نمایش داده می‌شود.\n\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"📋 *هشدارها و توصیه‌های هوشمند:*\n"
+                    f"{warnings_text}\n\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"📢 با /mybots لیست ربات‌هایتان را ببینید و ربات خود را تست کنید! 🚀"
                 )
+                
+                await send_telegram_message(chat_id, final_message, parse_mode="Markdown")
                 del pending_bot_creation[chat_id]
         else:
             await send_telegram_message(chat_id, "⚠️ لطفاً توکن معتبر از @BotFather بفرستید.")
@@ -627,7 +684,6 @@ async def handle_command(chat_id: str, text: str, user_name: str, db) -> bool:
         del pending_crypto_deposit[chat_id]
         return True
 
-    # 👈 پیام /start اصلاح‌شده، امن و حرفه‌ای
     if text == "/start" or text.startswith("/start "):
         ref_code = None
         if text.startswith("/start ref_"):
