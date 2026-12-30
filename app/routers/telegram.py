@@ -13,7 +13,7 @@ from ..models import (
     Wallet, WalletTransaction, Order
 )
 from .. import crypto_payment
-from .. import quantum_crypto  # 👈 ایمپورت ماژول رمزنگاری پساکوانتومی
+from .. import quantum_crypto
 
 router = APIRouter()
 
@@ -80,7 +80,8 @@ def get_or_create_wallet(db, user_chat_id: str) -> Wallet:
         ref_code = generate_referral_code()
         while db.query(Wallet).filter(Wallet.referral_code == ref_code).first():
             ref_code = generate_referral_code()
-        wallet = Wallet(user_chat_id=user_chat_id, balance_usd=0.0, referral_code=ref_code)
+        # 💎 کاربران جدید ۵۰۰ تیکا هدیه می‌گیرند
+        wallet = Wallet(user_chat_id=user_chat_id, balance_usd=0.0, tika_balance=500.0, referral_code=ref_code)
         db.add(wallet)
         db.commit()
         db.refresh(wallet)
@@ -92,6 +93,7 @@ async def show_wallet_menu(chat_id: str):
         wallet = get_or_create_wallet(db, chat_id)
         text = f"💰 *کیف پول شما*\n━━━━━━━━━━━━━━━━━━\n\n"
         text += f"💵 موجودی فعلی: *${wallet.balance_usd:.2f}*\n"
+        text += f"💎 موجودی تیکا: *{wallet.tika_balance or 0} تیکا*\n" # 👈 نمایش تیکا
         text += f"📥 کل شارژ شده: ${wallet.total_charged:.2f}\n"
         text += f"📤 کل خرج شده: ${wallet.total_spent:.2f}\n\n"
         text += f"🎯 کد ارجاع شما: `{wallet.referral_code}`\n"
@@ -152,7 +154,7 @@ async def show_transaction_history(chat_id: str):
             await send_telegram_message(chat_id, "📜 *تاریخچه تراکنش‌ها*\n\nهنوز تراکنشی ندارید!", parse_mode="Markdown", reply_markup=create_inline_keyboard([[("🔙 بازگشت", "cmd_wallet")]]))
             return
         text = "📜 *۱۰ تراکنش آخر شما*\n━━━━━━━━━━━━━━━━━━\n\n"
-        type_emojis = {"charge": "📥", "gift": "🎁", "welcome": "🎉", "referral": "🎯", "purchase": "📤", "refund": "↩️"}
+        type_emojis = {"charge": "📥", "gift": "🎁", "welcome": "🎉", "referral": "🎯", "purchase": "📤", "refund": "↩️", "tika_spend": "💎", "tika_reward": "🎁"}
         for tx in transactions:
             emoji = type_emojis.get(tx.type, "💰")
             sign = "+" if tx.amount > 0 else ""
@@ -169,7 +171,7 @@ async def show_invite_menu(chat_id: str):
         text = "🎯 *دعوت دوستان و کسب درآمد!*\n━━━━━━━━━━━━━━━━━━\n\n"
         text += f"🔗 *لینک اختصاصی شما:*\n`{invite_link}`\n\n"
         text += "━━━━━━━━━━━━━━━━━━\n\n"
-        text += "💎 *چطور کار می‌کند؟*\n۱. لینک را برای دوستانت بفرست 📤\n۲. آن‌ها با لینک تو وارد ربات می‌شوند 🚪\n۳. آن‌ها $15 هدیه می‌گیرند (به جای $10) 🎁\n۴. تو هم $5 جایزه می‌گیری! 💰\n\n"
+        text += "💎 *چطور کار می‌کند؟*\n۱. لینک را برای دوستانت بفرست 📤\n۲. آن‌ها با لینک تو وارد ربات می‌شوند 🚪\n۳. آن‌ها ۵۰۰ تیکا هدیه می‌گیرند 🎁\n۴. تو هم ۲۰۰ تیکا جایزه می‌گیری! 💰\n\n"
         text += "━━━━━━━━━━━━━━━━━━\n\n"
         text += f"📊 *آمار شما:*\n👥 تعداد دعوت‌های موفق: {wallet.total_referrals}\n💵 درآمد از ارجاع: ${wallet.total_referral_earnings:.2f}\n\n🏆 هرچه بیشتر دعوت کنی، بیشتر درآمد داری!"
         keyboard = create_inline_keyboard([
@@ -204,10 +206,15 @@ async def process_referral(chat_id: str, ref_code: str) -> float:
         referrer.total_charged += 5.0
         referrer.total_referrals += 1
         referrer.total_referral_earnings += 5.0
+        
+        # 💎 پاداش تیکا برای ارجاع (۲۰۰ تیکا برای هر دو طرف)
+        referrer.tika_balance = (referrer.tika_balance or 0) + 200
+        wallet.tika_balance = (wallet.tika_balance or 0) + 200
+        
         db.commit()
         
         try:
-            await send_telegram_message(referrer.user_chat_id, f"🎉 *تبریک!*\n━━━━━━━━━━━━━━━━━━\n\n👥 یک دوست با لینک تو وارد ربات شد!\n💰 $5 به کیف پولت اضافه شد!\n\n💵 موجودی جدید: *${referrer_new_balance:.2f}*\n👥 کل دعوت‌های موفق: {referrer.total_referrals}", parse_mode="Markdown")
+            await send_telegram_message(referrer.user_chat_id, f"🎉 *تبریک!*\n━━━━━━━━━━━━━━━━━━\n\n👥 یک دوست با لینک تو وارد ربات شد!\n💰 $5 و 💎 ۲۰۰ تیکا به حسابت اضافه شد!\n\n💵 موجودی جدید دلاری: *${referrer_new_balance:.2f}*\n💎 موجودی جدید تیکا: *{referrer.tika_balance}*\n👥 کل دعوت‌های موفق: {referrer.total_referrals}", parse_mode="Markdown")
         except Exception:
             pass
         return welcome_amount
@@ -226,7 +233,7 @@ async def show_api_store(chat_id: str):
             return
         wallet = get_or_create_wallet(db, chat_id)
         categories = {"AI": "🧠 هوش مصنوعی", "Finance": "💰 مالی", "Social": "📱 شبکه‌های اجتماعی", "Data": "🌍 داده", "Dev": "🛠️ توسعه", "Business": "🏢 کسب‌وکار"}
-        store_text = f"🛒 *فروشگاه جهانی API*\n💵 موجودی شما: *${wallet.balance_usd:.2f}*\n\n━━━━━━━━━━━━━━━━━━\n\n"
+        store_text = f"🛒 *فروشگاه جهانی API*\n💵 موجودی شما: *${wallet.balance_usd:.2f}*\n💎 تیکا: *{wallet.tika_balance or 0}*\n\n━━━━━━━━━━━━━━━━━━\n\n"
         for cat_key, cat_name in categories.items():
             cat_apis = [a for a in apis if a.category == cat_key]
             if cat_apis:
@@ -378,10 +385,27 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
         await send_telegram_message(chat_id, "⚠️ لطفاً از دکمه‌ها استفاده کنید.")
         return True
     elif stage == "waiting_token":
-        if len(user_text) > 40 and ":" in user_text:
+        if len(user_text) > 30 and ":" in user_text:
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
             if bot:
+                # 💎 بررسی و کسر هزینه‌ی ساخت ربات (۵۰۰ تیکا)
+                wallet = db.query(Wallet).filter(Wallet.user_chat_id == chat_id).first()
+                tika_cost = 500
+                
+                if wallet and (wallet.tika_balance or 0) >= tika_cost:
+                    wallet.tika_balance -= tika_cost
+                    print(f"✅ ۵۰۰ تیکا از کیف پول کاربر {chat_id} کسر شد.")
+                else:
+                    await send_telegram_message(
+                        chat_id, 
+                        f"⚠️ موجودی تیکای شما کافی نیست!\n\n"
+                        f"💎 هزینه ساخت ربات: {tika_cost} تیکا\n"
+                        f"💵 موجودی فعلی شما: {wallet.tika_balance if wallet else 0} تیکا\n\n"
+                        f"🎯 برای دریافت تیکای رایگان، دوستانت را با دستور /invite دعوت کن!"
+                    )
+                    return True # فرآیند ساخت متوقف می‌شود
+
                 # 🔐 رمزنگاری توکن با الگوریتم هیبریدی (X25519 + AES-GCM)
                 kyber_public_key = os.getenv("KYBER_PUBLIC_KEY")
                 if kyber_public_key:
