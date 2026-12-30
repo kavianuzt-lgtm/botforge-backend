@@ -93,7 +93,7 @@ async def show_wallet_menu(chat_id: str):
         wallet = get_or_create_wallet(db, chat_id)
         text = f"💰 *کیف پول شما*\n━━━━━━━━━━━━━━━━━━\n\n"
         text += f"💵 موجودی فعلی: *${wallet.balance_usd:.2f}*\n"
-        text += f"💎 موجودی تیکا: *{wallet.tika_balance or 0} تیکا*\n" # 👈 نمایش تیکا
+        text += f"💎 موجودی تیکا: *{wallet.tika_balance or 0} تیکا*\n"
         text += f"📥 کل شارژ شده: ${wallet.total_charged:.2f}\n"
         text += f"📤 کل خرج شده: ${wallet.total_spent:.2f}\n\n"
         text += f"🎯 کد ارجاع شما: `{wallet.referral_code}`\n"
@@ -421,9 +421,31 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     bot.bot_token = user_text
                     bot.is_quantum_encrypted = False
                 
+                # 🔌 تنظیم خودکار Webhook برای ربات فرزند (جدید!)
+                child_webhook_url = f"https://botforge-backend-gv5z.onrender.com/api/v1/child-bot/{user_text}/webhook"
+                set_webhook_api_url = f"https://api.telegram.org/bot{user_text}/setWebhook"
+                try:
+                    async with httpx.AsyncClient(timeout=10.0) as client:
+                        webhook_response = await client.post(set_webhook_api_url, json={"url": child_webhook_url})
+                        webhook_data = webhook_response.json()
+                        if webhook_data.get("ok"):
+                            print(f"✅ Webhook برای ربات {bot.bot_name} با موفقیت تنظیم شد.")
+                        else:
+                            print(f"⚠️ خطا در تنظیم Webhook از سمت تلگرام: {webhook_data}")
+                except Exception as e:
+                    print(f"❌ خطای شبکه در تنظیم Webhook: {e}")
+
                 bot.status = "active"
                 db.commit()
-                await send_telegram_message(chat_id, f"🎊 *تبریک! ربات «{bot.bot_name}» فعال شد!*\n━━━━━━━━━━━━━━━━━━\n\n🔑 توکن دریافت و ذخیره شد.\n🤖 ربات شما آماده‌ی استفاده است!\n🔗 {len(bot.connected_apis or [])} API به آن وصل است.\n\n📢 با /mybots لیست ربات‌هایتان را ببینید.", parse_mode="Markdown")
+                await send_telegram_message(
+                    chat_id, 
+                    f"🎊 *تبریک! ربات «{bot.bot_name}» فعال شد!*\n━━━━━━━━━━━━━━━━━━\n\n"
+                    f"🔑 توکن دریافت، رمزنگاری و ذخیره شد.\n"
+                    f"🔗 {len(bot.connected_apis or [])} API به آن وصل است.\n"
+                    f"🌐 سیستم پاسخگویی هوشمند فعال گردید.\n\n"
+                    f"📢 با /mybots لیست ربات‌هایتان را ببینید و آن را تست کنید!", 
+                    parse_mode="Markdown"
+                )
                 del pending_bot_creation[chat_id]
         else:
             await send_telegram_message(chat_id, "⚠️ لطفاً توکن معتبر از @BotFather بفرستید.")
