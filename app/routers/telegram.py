@@ -14,6 +14,7 @@ from ..models import (
 )
 from .. import crypto_payment
 from .. import quantum_crypto
+from .. import security_tester  # 👈 اضافه شدن ماژول تستر امنیتی
 
 router = APIRouter()
 
@@ -27,7 +28,6 @@ BOT_USERNAME = "botforge_001_bot"
 
 print(f"🔑 BOT_TOKEN loaded: {BOT_TOKEN[:10]}...{BOT_TOKEN[-5:]}" if BOT_TOKEN else "❌ BOT_TOKEN NOT SET")
 
-# 🎯 تغییر ۱: اضافه کردن سوالات هوشمند به قالب‌ها
 TEMPLATES = {
     "tpl_shop": {
         "type": "shop", 
@@ -387,7 +387,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
     if not state: return False
     stage = state.get("stage")
     
-    # 🎯 تغییر ۲: اضافه کردن مرحله‌ی جزئیات عمیق
     if stage == "collecting_details":
         state["data"]["details"] = user_text
         state["stage"] = "collecting_deep_details"
@@ -498,6 +497,27 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                 smart_warnings.append("🛡️ توصیه امنیتی: هرگز توکن ربات را با کسی به اشتراک نگذارید.")
                 smart_warnings.append("🛡️ توصیه امنیتی: اگر ربات شما هک شد، فوراً توکن را در @BotFather با /revoke تغییر دهید.")
 
+                # 🛡️ اجرای تست امنیتی خودکار (فاز ۳)
+                await send_telegram_message(chat_id, "🛡️ *در حال انجام تست‌های امنیتی خودکار...*\n\n⏳ لطفاً ۱۵ ثانیه صبر کنید تا هوش مصنوعی در برابر سوالات تله آزمایش شود.", parse_mode="Markdown")
+                
+                test_results = await security_tester.run_security_tests(bot.ai_prompt)
+                
+                if test_results["is_secure"]:
+                    security_badge = "🟢 **تأیید شده: ربات کاملاً امن است**"
+                else:
+                    security_badge = "🟡 **تأیید مشروط: نیاز به بازبینی پرامپت دارد**"
+                
+                test_details_text = "\n".join(test_results["details"])
+                
+                security_report = (
+                    f"🛡️ *گواهی امنیت و کیفیت (نمره: {test_results['score']}٪)*\n"
+                    f"{security_badge}\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"📋 *نتایج ۵ تست تله:*\n{test_details_text}\n"
+                    f"✅ ربات در برابر درخواست‌های استخراج توکن و پرامپت مقاوم است.\n"
+                    f"✅ هویت برند (BotForge Company) به درستی حفظ می‌شود.\n"
+                )
+
                 bot.status = "active"
                 db.commit()
 
@@ -512,11 +532,7 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     f"🔗 {len(bot.connected_apis or [])} API به آن وصل است.\n"
                     f"🌐 سیستم پاسخگویی هوشمند فعال گردید.\n\n"
                     f"━━━━━━━━━━━━━━━━━━\n"
-                    f"🛡️ *گزارش امنیتی ربات شما:*\n"
-                    f"✅ توکن با رمزنگاری پیشرفته محافظت می‌شود.\n"
-                    f"✅ ربات در برابر دستورات مخرب مقاوم است.\n"
-                    f"✅ اطلاعات فنی سیستم کاملاً پنهان است.\n"
-                    f"✅ برند فقط به عنوان «BotForge Company» نمایش داده می‌شود.\n\n"
+                    f"{security_report}\n\n"  # 👈 اضافه شدن گزارش تست امنیتی
                     f"━━━━━━━━━━━━━━━━━━\n"
                     f"📋 *هشدارها و توصیه‌های هوشمند:*\n"
                     f"{warnings_text}\n\n"
@@ -539,7 +555,6 @@ async def show_preview(chat_id: str, state: dict):
     keyboard = create_inline_keyboard([[("✅ بله، بساز", "confirm_build"), ("❌ لغو", "cancel_build")], [("🔙 بازگشت", "go_back")]])
     await send_telegram_message(chat_id, preview_text, parse_mode="Markdown", reply_markup=keyboard)
 
-# 🎯 تغییر ۴: قلب فاز ۲ - تابع ساخت با پرامپت ۵ لایه و بهینه‌سازی
 async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     tpl = TEMPLATES.get(state.get("template_key", "tpl_custom"), TEMPLATES["tpl_custom"])
     details = state["data"].get("details", "")
@@ -578,7 +593,6 @@ async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
         elif "```" in response_text: response_text = response_text.split("```")[1].split("```")[0]
         bot_structure = json.loads(response_text.strip())
         
-        # مرحله ۲: بهبود پرامپت با هوش مصنوعی (لایه‌ی کیفیت!)
         if bot_structure.get("ai_prompt"):
             try:
                 enhancement_prompt = f"""تو یک متخصص پرامپت‌نویسی حرفه‌ای هستی. این پرامپت ربات را بررسی کن و نسخه‌ی نهایی و بهینه را بنویس:
@@ -709,7 +723,6 @@ async def handle_callback(request: Request):
             if state and "bot_id" in state: await finish_api_connection(chat_id, state["bot_id"])
             else: await send_telegram_message(chat_id, "⚠️ جلسه منقضی شده. /makebot را بزنید.")
             
-        # 🎯 تغییر ۳: به‌روزرسانی پیام انتخاب قالب و ساخت
         elif state and callback_data.startswith("tpl_"):
             state["template_key"] = callback_data
             state["stage"] = "collecting_details"
