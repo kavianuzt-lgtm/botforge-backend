@@ -4,7 +4,7 @@ from sqlalchemy import text
 import asyncio
 import os
 from .config import settings
-from .routers import auth, bots, payments, telegram, child_bots, api_marketplace
+from .routers import auth, bots, payments, telegram, child_bots, api_marketplace, child_bot_webhook
 from .database import Base, engine, SessionLocal
 from . import models
 from . import crypto_payment
@@ -33,6 +33,7 @@ app.include_router(payments.router, prefix="/api/v1/payments", tags=["پرداخ
 app.include_router(telegram.router, prefix="/api/v1/telegram", tags=["تلگرام"])
 app.include_router(child_bots.router, prefix="/api/v1/child", tags=["ربات‌های فرزند"])
 app.include_router(api_marketplace.router, prefix="/api/v1", tags=["API Marketplace"])
+app.include_router(child_bot_webhook.router, prefix="/api/v1", tags=["Child Bot Webhook"])  # 👈 Router جدید
 
 
 # ==========================================
