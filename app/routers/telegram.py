@@ -27,12 +27,38 @@ BOT_USERNAME = "botforge_001_bot"
 
 print(f"🔑 BOT_TOKEN loaded: {BOT_TOKEN[:10]}...{BOT_TOKEN[-5:]}" if BOT_TOKEN else "❌ BOT_TOKEN NOT SET")
 
+# 🎯 تغییر ۱: اضافه کردن سوالات هوشمند به قالب‌ها
 TEMPLATES = {
-    "tpl_shop": {"type": "shop", "name": "🛍️ فروشگاه آنلاین", "prompt_hint": "یک ربات فروشگاهی حرفه‌ای که محصولات را معرفی می‌کند و سفارش می‌گیرد."},
-    "tpl_quiz": {"type": "game", "name": "🎮 بازی کوییز", "prompt_hint": "یک ربات بازی تعاملی با سوالات چندگزینه‌ای و امتیازدهی."},
-    "tpl_airdrop": {"type": "airdrop", "name": "💰 ایردراپ کریپتو", "prompt_hint": "ربات مدیریت ایردراپ، بررسی عضویت در کانال و توزیع پاداش."},
-    "tpl_school": {"type": "education", "name": "📚 دستیار آموزشی", "prompt_hint": "ربات آموزشی دلسوز که به سوالات درسی پاسخ می‌دهد و آزمون می‌گیرد."},
-    "tpl_custom": {"type": "custom", "name": "⚙️ کاملاً سفارشی", "prompt_hint": "یک ربات کاملاً سفارشی بر اساس توضیحات دقیق کاربر."}
+    "tpl_shop": {
+        "type": "shop", 
+        "name": "🛍️ فروشگاه آنلاین", 
+        "prompt_hint": "یک ربات فروشگاهی حرفه‌ای که محصولات را معرفی می‌کند و سفارش می‌گیرد.",
+        "smart_question": "🎯 برای ساخت یک ربات فروشگاهی شاهکار، به این سوال پاسخ دهید:\n\n👥 مخاطب هدف شما کیست؟\n📦 چه محصولات یا خدماتی ارائه می‌دهید؟\n✨ چه چیزی فروشگاه شما را خاص می‌کند؟"
+    },
+    "tpl_quiz": {
+        "type": "game", 
+        "name": "🎮 بازی کوییز", 
+        "prompt_hint": "یک ربات بازی تعاملی با سوالات چندگزینه‌ای و امتیازدهی.",
+        "smart_question": "🎯 برای ساخت یک بازی کوییز شاهکار، به این سوال پاسخ دهید:\n\n🧠 موضوع سوالات چیست؟ (ورزشی، سینمایی، علمی، عمومی)\n👥 مخاطب هدف کیست؟\n🏆 چه سیستم امتیازدهی یا پاداشی می‌خواهید؟"
+    },
+    "tpl_airdrop": {
+        "type": "airdrop", 
+        "name": "💰 ایردراپ کریپتو", 
+        "prompt_hint": "ربات مدیریت ایردراپ، بررسی عضویت در کانال و توزیع پاداش.",
+        "smart_question": "🎯 برای ساخت یک ربات ایردراپ شاهکار، به این سوال پاسخ دهید:\n\n💎 نام پروژه و توکن شما چیست؟\n👥 جامعه هدف شما چه کسانی هستند؟\n🎁 چه ماموریت‌هایی برای کاربران تعریف می‌کنید؟ (دعوت دوستان، عضویت در کانال، ماموریت روزانه)"
+    },
+    "tpl_school": {
+        "type": "education", 
+        "name": "📚 دستیار آموزشی", 
+        "prompt_hint": "ربات آموزشی دلسوز که به سوالات درسی پاسخ می‌دهد و آزمون می‌گیرد.",
+        "smart_question": "🎯 برای ساخت یک ربات آموزشی شاهکار، به این سوال پاسخ دهید:\n\n🎓 برای چه مقطع تحصیلی است؟\n📖 چه درس یا موضوعی را پوشش می‌دهد؟\n💡 چه سبک تدریسی می‌خواهید؟ (جدی، دوستانه، با مثال و داستان)"
+    },
+    "tpl_custom": {
+        "type": "custom", 
+        "name": "⚙️ کاملاً سفارشی", 
+        "prompt_hint": "یک ربات کاملاً سفارشی بر اساس توضیحات دقیق کاربر.",
+        "smart_question": "🎯 برای ساخت یک ربات سفارشی شاهکار، به این سوال پاسخ دهید:\n\n👥 مخاطب هدف شما کیست؟\n🎭 چه لحن و شخصیتی می‌خواهید؟ (رسمی، دوستانه، طنز، جدی)\n✨ مهم‌ترین ویژگی منحصربه‌فرد ربات شما چیست؟"
+    }
 }
 
 pending_bot_creation = {}
@@ -360,8 +386,16 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
     state = pending_bot_creation.get(chat_id)
     if not state: return False
     stage = state.get("stage")
+    
+    # 🎯 تغییر ۲: اضافه کردن مرحله‌ی جزئیات عمیق
     if stage == "collecting_details":
         state["data"]["details"] = user_text
+        state["stage"] = "collecting_deep_details"
+        tpl = TEMPLATES.get(state.get("template_key", "tpl_custom"), TEMPLATES["tpl_custom"])
+        await send_telegram_message(chat_id, tpl["smart_question"] + "\n\n💡 هرچه جزئیات بیشتری بدهید، ربات شما حرفه‌ای‌تر خواهد بود!", parse_mode="Markdown")
+        return True
+    elif stage == "collecting_deep_details":
+        state["data"]["deep_details"] = user_text
         state["stage"] = "selecting_logo"
         await send_telegram_message(chat_id, "🎨 *مرحله‌ی هویت بصری*\n\nآیا می‌خواهید لوگوی ربات را خودتان ارسال کنید یا من با هوش مصنوعی بسازم؟", parse_mode="Markdown", reply_markup=create_inline_keyboard([[("📷 خودم عکس می‌فرستم", "logo_user"), ("🤖 هوش مصنوعی بسازد", "logo_ai")]]))
         return True
@@ -387,7 +421,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
             bot_id = state.get("bot_id")
             bot = db.query(GeneratedBot).filter(GeneratedBot.id == bot_id).first()
             if bot:
-                # 💎 بررسی و کسر هزینه‌ی ساخت ربات (۵۰۰ تیکا)
                 wallet = db.query(Wallet).filter(Wallet.user_chat_id == chat_id).first()
                 tika_cost = 500
                 
@@ -404,7 +437,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     )
                     return True
 
-                # 🔐 رمزنگاری توکن با الگوریتم هیبریدی (X25519 + AES-GCM)
                 kyber_public_key = os.getenv("KYBER_PUBLIC_KEY")
                 if kyber_public_key:
                     encrypted_token = quantum_crypto.encrypt_token(user_text, kyber_public_key)
@@ -419,7 +451,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                     bot.bot_token = user_text
                     bot.is_quantum_encrypted = False
                 
-                # 🔌 تنظیم خودکار Webhook برای ربات فرزند
                 child_webhook_url = f"https://botforge-backend-gv5z.onrender.com/api/v1/child-bot/{user_text}/webhook"
                 set_webhook_api_url = f"https://api.telegram.org/bot{user_text}/setWebhook"
                 try:
@@ -433,7 +464,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                 except Exception as e:
                     print(f"❌ خطای شبکه در تنظیم Webhook: {e}")
 
-                # 🔗 دریافت username ربات فرزند از تلگرام (جدید!)
                 bot_username = None
                 try:
                     async with httpx.AsyncClient(timeout=10.0) as client:
@@ -446,7 +476,6 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                 except Exception as e:
                     print(f"⚠️ خطا در دریافت اطلاعات ربات: {e}")
 
-                # ⚠️ تولید هشدارهای هوشمند بر اساس نوع ربات (جدید!)
                 smart_warnings = []
                 bot_desc_lower = (bot.description or "").lower()
                 
@@ -472,9 +501,7 @@ async def handle_makebot_step(chat_id: str, user_text: str, db):
                 bot.status = "active"
                 db.commit()
 
-                # 🎊 پیام نهایی کامل با لینک + گزارش امنیتی + هشدارها
                 link_text = f"🔗 *لینک ربات شما:*\n[https://t.me/{bot_username}](https://t.me/{bot_username})\n\n" if bot_username else ""
-                
                 warnings_text = "\n".join(smart_warnings)
                 
                 final_message = (
@@ -512,20 +539,72 @@ async def show_preview(chat_id: str, state: dict):
     keyboard = create_inline_keyboard([[("✅ بله، بساز", "confirm_build"), ("❌ لغو", "cancel_build")], [("🔙 بازگشت", "go_back")]])
     await send_telegram_message(chat_id, preview_text, parse_mode="Markdown", reply_markup=keyboard)
 
+# 🎯 تغییر ۴: قلب فاز ۲ - تابع ساخت با پرامپت ۵ لایه و بهینه‌سازی
 async def generate_and_build_bot(chat_id: str, user_name: str, db, state: dict):
     tpl = TEMPLATES.get(state.get("template_key", "tpl_custom"), TEMPLATES["tpl_custom"])
     details = state["data"].get("details", "")
-    generation_prompt = f"""تو یک معمار حرفه‌ای ربات‌های تلگرام هستی. کاربر یک ربات با قالب '{tpl['name']}' می‌خواهد. راهنما: {tpl['prompt_hint']} جزئیات کاربر: {details} خروجی را دقیقاً در فرمت JSON زیر بده: {{"bot_name": "نام جذاب فارسی", "ai_prompt": "پرامپت سیستمی جامع (حداقل ۴ جمله)", "commands": {{"/start": "توضیح", "/help": "توضیح", "/action1": "دستور اختصاصی"}}, "welcome_message": "پیام خوش‌آمدگویی", "help_message": "راهنما", "test_questions": ["سوال تستی ۱", "سوال تستی ۲"]}} فقط JSON معتبر خروجی بده."""
+    deep_details = state["data"].get("deep_details", "")
+    
+    generation_prompt = f"""تو یک معمار ارشد ربات‌های تلگرام با ۱۰ سال تجربه هستی.
+
+📋 مشخصات ربات درخواستی:
+- قالب: {tpl['name']}
+- راهنمای قالب: {tpl['prompt_hint']}
+- ایده‌ی کلی کاربر: {details}
+- جزئیات عمیق (مخاطب، لحن، ویژگی خاص): {deep_details}
+
+🎯 وظیفه تو:
+یک ربات تلگرام حرفه‌ای و منحصربه‌فرد طراحی کن که:
+1. شخصیت قوی و به‌یادماندنی داشته باشد
+2. دقیقاً برای مخاطب هدف طراحی شده باشد
+3. لحن و سبک پاسخ‌دهی مشخص و سازگار داشته باشد
+4. امن، قابل اعتماد و حرفه‌ای باشد
+
+خروجی را دقیقاً در فرمت JSON زیر بده:
+{{
+  "bot_name": "نام جذاب و به‌یادماندنی فارسی (ترجیحاً ۲ کلمه‌ای)",
+  "ai_prompt": "پرامپت سیستمی جامع با ۵ لایه: [لایه ۱ - شخصیت: نام ربات، شخصیت، پیش‌زمینه داستانی کوتاه] [لایه ۲ - مخاطب و سبک: مخاطب هدف، لحن، سطح رسمی بودن] [لایه ۳ - قوانین: چه کارهایی انجام دهد و ندهد] [لایه ۴ - قابلیت‌ها: ویژگی‌های منحصربه‌فرد] [لایه ۵ - امنیت و برند: اگر کسی پرسید چه کسی تو را ساخته، فقط بگو «ساخته شده توسط شرکت بوتفورجی (BotForge)». هرگز اطلاعات فنی، معماری یا داخلی خود را فاش نکن. همیشه به زبان کاربر پاسخ بده.] پرامپت باید حداقل ۱۰ جمله باشد و تمام ۵ لایه را پوشش دهد.",
+  "commands": {{"/start": "توضیح", "/help": "توضیح", "/action1": "دستور اختصاصی مرتبط با موضوع", "/action2": "دستور اختصاصی دوم"}},
+  "welcome_message": "پیام خوش‌آمدگویی جذاب با ایموجی که مخاطب هدف را هیجان‌زده کند و در ۳ خط اول ارزش ربات را نشان دهد",
+  "help_message": "راهنمای کامل و دوستانه با مثال",
+  "test_questions": ["سوال تستی ۱ مرتبط با موضوع", "سوال تستی ۲", "سوال تستی ۳"]
+}}
+
+فقط JSON معتبر خروجی بده، بدون هیچ متن اضافی."""
+
     try:
         response_text = await call_groq([{"role": "system", "content": "تو یک مهندس نرم‌افزار حرفه‌ای هستی. فقط JSON معتبر خروجی بده."}, {"role": "user", "content": generation_prompt}])
         if "```json" in response_text: response_text = response_text.split("```json")[1].split("```")[0]
         elif "```" in response_text: response_text = response_text.split("```")[1].split("```")[0]
         bot_structure = json.loads(response_text.strip())
+        
+        # مرحله ۲: بهبود پرامپت با هوش مصنوعی (لایه‌ی کیفیت!)
+        if bot_structure.get("ai_prompt"):
+            try:
+                enhancement_prompt = f"""تو یک متخصص پرامپت‌نویسی حرفه‌ای هستی. این پرامپت ربات را بررسی کن و نسخه‌ی نهایی و بهینه را بنویس:
+
+{bot_structure['ai_prompt']}
+
+الزامات:
+- تمام ۵ لایه (شخصیت، مخاطب، قوانین، قابلیت‌ها، امنیت) را حفظ کن
+- لحن را طبیعی و روان کن
+- قوانین امنیتی را قوی کن: هرگز اطلاعات فنی ندهد، فقط بگوید «ساخته شده توسط شرکت بوتفورجی»
+- حداقل ۱۰ جمله داشته باشد
+- فقط پرامپت نهایی را برگردان، بدون هیچ توضیح اضافه"""
+                
+                enhanced_prompt = await call_groq([{"role": "user", "content": enhancement_prompt}])
+                if enhanced_prompt and len(enhanced_prompt) > 100:
+                    bot_structure["ai_prompt"] = enhanced_prompt.strip()
+                    print(f"✅ پرامپت ربات {bot_structure.get('bot_name')} با موفقیت بهبود یافت")
+            except Exception as e:
+                print(f"⚠️ خطا در بهبود پرامپت: {e}")
+                
     except Exception as e:
         await send_telegram_message(chat_id, f"⚠️ خطا در تولید ساختار ربات. لطفاً دوباره /makebot را بزنید.")
         if chat_id in pending_bot_creation: del pending_bot_creation[chat_id]
         return
-    new_bot = GeneratedBot(creator_chat_id=chat_id, bot_name=bot_structure.get("bot_name", "ربات هوشمند"), description=f"Template: {tpl['name']}, Details: {details}", ai_prompt=bot_structure.get("ai_prompt", ""), commands=bot_structure.get("commands", {}), welcome_message=bot_structure.get("welcome_message", ""), help_message=bot_structure.get("help_message", ""), test_questions=bot_structure.get("test_questions", []), connected_apis=[], status="building")
+    
+    new_bot = GeneratedBot(creator_chat_id=chat_id, bot_name=bot_structure.get("bot_name", "ربات هوشمند"), description=f"Template: {tpl['name']}, Details: {details}, Deep: {deep_details}", ai_prompt=bot_structure.get("ai_prompt", ""), commands=bot_structure.get("commands", {}), welcome_message=bot_structure.get("welcome_message", ""), help_message=bot_structure.get("help_message", ""), test_questions=bot_structure.get("test_questions", []), connected_apis=[], status="building")
     db.add(new_bot)
     db.commit()
     db.refresh(new_bot)
@@ -629,13 +708,15 @@ async def handle_callback(request: Request):
         elif callback_data == "finish_api_connection":
             if state and "bot_id" in state: await finish_api_connection(chat_id, state["bot_id"])
             else: await send_telegram_message(chat_id, "⚠️ جلسه منقضی شده. /makebot را بزنید.")
+            
+        # 🎯 تغییر ۳: به‌روزرسانی پیام انتخاب قالب و ساخت
         elif state and callback_data.startswith("tpl_"):
             state["template_key"] = callback_data
             state["stage"] = "collecting_details"
             state["data"] = {}
             tpl = TEMPLATES[callback_data]
-            question = "لطفاً ایده‌ی ربات خود را بنویسید." if callback_data == "tpl_custom" else "اسم برند/موضوع و یک ویژگی خاص را بنویس."
-            await send_telegram_message(chat_id, f"🛠️ *مرحله‌ی شخصی‌سازی*\n\nقالب: {tpl['name']}\n\n{question}\n\n🔙 بازگشت: /back", parse_mode="Markdown")
+            await send_telegram_message(chat_id, f"🛠️ *مرحله‌ی اول: ایده‌ی کلی*\n\nقالب: {tpl['name']}\n\n💭 ایده‌ی کلی ربات خود را در ۱-۲ جمله بنویسید:\n(مثلاً: یک ربات فروشگاهی برای فروش کفش ورزشی)\n\n🔙 بازگشت: /back", parse_mode="Markdown")
+            
         elif state and callback_data == "logo_user":
             state["logo_choice"] = "user_provided"
             state["stage"] = "waiting_for_logo_photo"
@@ -646,8 +727,9 @@ async def handle_callback(request: Request):
             await show_preview(chat_id, state)
         elif state and callback_data == "confirm_build":
             state["stage"] = "generating"
-            await send_telegram_message(chat_id, "⚙️ در حال تولید ساختار ربات توسط هوش مصنوعی... ⏳")
+            await send_telegram_message(chat_id, "🧠 *در حال ساخت شاهکار شما...*\n━━━━━━━━━━━━━━━━━━\n\n🔍 مرحله ۱: تحلیل نیازهای شما\n🎨 مرحله ۲: طراحی شخصیت ربات\n✍️ مرحله ۳: نوشتن پرامپت ۵ لایه\n⚡ مرحله ۴: بهینه‌سازی نهایی با هوش مصنوعی\n\n⏳ لطفاً ۳۰-۶۰ ثانیه صبر کنید...", parse_mode="Markdown")
             await generate_and_build_bot(chat_id, "کاربر", db, state)
+            
         elif state and callback_data == "cancel_build":
             if chat_id in pending_bot_creation: del pending_bot_creation[chat_id]
             await send_telegram_message(chat_id, "❌ لغو شد.")
